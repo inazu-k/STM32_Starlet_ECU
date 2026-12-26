@@ -1,14 +1,12 @@
 # 確定仕様の実装状況
 
-2026-12-26 更新。コード基準は develop `a6e5663`。以下の優先順は開発案。未決事項の回答先は[実装確認票](IMPLEMENTATION_CONFIRMATIONS.md)、機能要求は[要求仕様書](ECU_Requirements_Specification.md)を参照。
+2026-12-26 更新。コード基準は develop `a22cec1`。未決事項の回答先は[実装確認票](IMPLEMENTATION_CONFIRMATIONS.md)、機能要求は[要求仕様書](ECU_Requirements_Specification.md)を参照。
 
 ## 次の実装と残件
 
-### 仕様回答を待たずに進められる作業
+### 直近の実装
 
-| 順 | 作業 | 完了条件（ホスト試験） |
-|---|---|---|
-| 1 | TunerStudio向けの設定検証を3表一括に広げる | 独立したVE・目標λ・点火のうち1表でも不正なら全体を拒否し、有効な設定を保持する。作業用RAMと確定値の分離を模擬データで検証する |
+[RAM設定管理](TunerStudio_Interface_Specification.md)で3表の一括検証と停止期間内の更新を実装した。次はQ12で対象版と通信経路、起動後にNEがない状態での初期設定手順を決め、識別と読出しを検証する。
 
 **今回完了した作業**　[同期サービス](../Core/Src/engine_sync_service.c)から[噴射方式判定への接続](../Core/Src/injection_sync.c)をベンチ構成に追加した。[統合試験](../tests/injection_sync_test.c)では始動・位相確定・低回転復帰・停止・再始動を一括処理した場合と1件ずつ処理した場合で比較した。実機の異常時動作はQ08の決定待ち。
 
@@ -32,7 +30,7 @@
 | 4: センサ生値 | SensorDataSample / EFI_GetSample | MAP13、水温14、A/F6、ノック7。保存先独立、取得時刻と成否。物理量変換は未接続 |
 | 4.6: TPS全閉 | EFI_SetThrottleClosed / EFI_IdleValid | 有効な全閉情報のみ判定。GPIOの割当は未定 |
 | 5.1.3: テーブル | ecu_lookup1 / ecu_lookup2 | 不等間隔・独立軸、端点クランプ、双線形／線形補間、有限値と昇順検証 |
-| 5.5: TS-02、04の一部 | ecu_map_validate | 復号済みの1表について実要素数、昇順軸、全セルの有限性、VE非負、λ正値を検査。実要素数は呼出し元が保証。校正範囲、通信、更新、永続化は未実装 |
+| 5.5: TS-02～04の一部 | ecu_map_validate / ecu_maps_* | 独立軸、全セルの有限性、VE非負、λ正値を検査。停止を確認して3表をRAMで一括更新。実車用の校正範囲、通信、制御ループへの接続、永続化は未実装 |
 | 5.1.3: 燃料分配 | ecu_fuel | VE・λ・dead time、K_crank、半量／全量を計算。空気質量と電池電圧等の物理入力は未接続 |
 | 5.1.2: 噴射方式 | injection_control_ne | 500rpm境界、初回位相確定優先、12周期待機／周期、低回転からの復帰（初回位相未確定の同時噴射→同時噴射も待機リセット）。ベンチで同期サービスから歯ごとに呼出し。燃料計算・パルスの自動予約は未接続 |
 | 5.1.1–2: 噴射予約 | injection_reserve / injection_end_delay | A/Bの終了角差360度、開始逆算、遅い開始／旧パルス重複の見送り |
@@ -58,7 +56,7 @@
 ## 検証
 
 `python3 tests/run_host_tests.py`で既存同期コア／サービス、追加計算・論理予約、HALスタブのADCを実行する。実機校正値はテスト値と分離する。
-2026-12-26 ローカルでCTestの7件が成功。追加した injection_sync はGCCの最適化（-O2）でも成功。マップ長の不一致、末尾セルの異常、軸重複、寸法オーバーフローを `model_boundary` に追加した。Armクロスビルドは通常構成と `STARLET_SYNC_BENCH=ON` の両方で成功。実機計測とTunerStudio接続は未実施。以下のレビュー履歴の検証結果は各変更時点の記録。
+2026-12-26 ローカルでCTestの8件が成功。injection_sync と ecu_maps はGCCの最適化（-O2）でも成功。マップ長の不一致、末尾セルの異常、軸重複、寸法オーバーフローを `model_boundary` に追加した。Armクロスビルドは通常構成と `STARLET_SYNC_BENCH=ON` の両方で成功。実機計測とTunerStudio接続は未実施。以下のレビュー履歴の検証結果は各変更時点の記録。
 
 
 ## 追加コードのレビュー修正
