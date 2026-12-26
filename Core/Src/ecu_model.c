@@ -36,13 +36,32 @@ bool ecu_lookup1(EcuTable1 t, float x, float *out)
     return true;
 }
 
+/* 寸法積とバイト数を軸の走査前に確認する。 */
+static bool table_axes_valid(EcuTable2 t)
+{
+    return t.values && t.nx && t.ny && t.nx <= SIZE_MAX/sizeof *t.values/t.ny &&
+           axis_valid(t.x,t.nx) && axis_valid(t.y,t.ny);
+}
+
+bool ecu_map_validate(EcuMapKind kind, EcuTable2 t,
+                      size_t x_count, size_t y_count, size_t cell_count)
+{
+    if (kind != ECU_MAP_VE && kind != ECU_MAP_LAMBDA && kind != ECU_MAP_IGNITION)
+        return false;
+    if (t.nx != x_count || t.ny != y_count || !table_axes_valid(t) ||
+        cell_count != t.nx*t.ny) return false;
+    /* 補間結果だけでは未参照セルの不正値を検出できない。 */
+    for (size_t i = 0; i < cell_count; ++i) {
+        float value = t.values[i];
+        if (!isfinite(value) || (kind == ECU_MAP_VE && value < 0) ||
+            (kind == ECU_MAP_LAMBDA && value <= 0)) return false;
+    }
+    return true;
+}
+
 bool ecu_lookup2(EcuTable2 t, float x, float y, float *out)
 {
-    /* 寸法の積とfloat配列のバイト数を、軸を読む前に検証する。
-     * 除算で確認し、検証そのものによる整数overflowを避ける。 */
-    if (!out || !isfinite(x) || !isfinite(y) || !t.values || !t.nx || !t.ny ||
-        t.nx > SIZE_MAX/sizeof *t.values/t.ny ||
-        !axis_valid(t.x,t.nx) || !axis_valid(t.y,t.ny)) return false;
+    if (!out || !isfinite(x) || !isfinite(y) || !table_axes_valid(t)) return false;
     for (size_t k=0;k<t.nx*t.ny;++k) if (!isfinite(t.values[k])) return false;
     float fx, fy;
     size_t i=bracket(t.x,t.nx,x,&fx), j=bracket(t.y,t.ny,y,&fy);

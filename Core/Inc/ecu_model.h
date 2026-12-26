@@ -9,6 +9,12 @@ typedef struct {
     const float *x, *y, *values;
     size_t nx, ny;
 } EcuTable2;
+typedef enum { ECU_MAP_VE, ECU_MAP_LAMBDA, ECU_MAP_IGNITION } EcuMapKind;
+/* 設定更新前に復号済みの表全体を検査する。各長さは受信した寸法とは
+ * 独立に確認した実データの要素数。軸・セルの基本条件をすべて満たせばtrue。
+ * 互換版ごとの寸法・校正範囲・停止条件は設定管理側で別途検証する。 */
+bool ecu_map_validate(EcuMapKind kind, EcuTable2 table,
+                      size_t x_count, size_t y_count, size_t cell_count);
 /* 有限・厳密昇順の軸を検証し、参照座標だけをクランプして補間する。 */
 bool ecu_lookup1(EcuTable1 table, float x, float *out);
 bool ecu_lookup2(EcuTable2 table, float x, float y, float *out);
