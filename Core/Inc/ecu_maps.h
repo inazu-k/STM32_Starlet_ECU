@@ -1,0 +1,49 @@
+#ifndef ECU_MAPS_H
+#define ECU_MAPS_H
+
+#include "ecu_model.h"
+#include "engine_sync_service.h"
+
+typedef struct { size_t nx, ny; } EcuMapShape;
+
+/* 各操作時にmainが確認した条件。未確認の項目はfalseとする。
+ * 操作間の条件失効時や同期サービス再初期化前にも必ず編集を中断する。 */
+typedef struct {
+    bool monitoring_ok;
+    bool outputs_off;
+    bool reservations_clear;
+} EcuMapPermit;
+
+/* main専用。以下の内部状態と貸し出したRAMを呼出し側から変更しない。 */
+typedef struct {
+    EngineSyncService *sync;
+    float *ram;
+    size_t bank_size;
+    size_t offset[ECU_MAP_COUNT + 1];
+    EcuTable2 banks[2][ECU_MAP_COUNT];
+    unsigned active, written;
+    uint32_t stop_id, capture_generation;
+    bool configured, editing;
+} EcuMapStore;
+
+/* 初期化済み同期サービスと専用float配列を登録する。寸法は信頼済みの
+ * 構成から与える。countは全RAMの要素数。成功しても初回確定まで有効表なし。 */
+bool ecu_maps_init(EcuMapStore *store, EngineSyncService *sync,
+                   const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count);
+/* 停止中に編集を開始し、確定値があれば作業領域へ複製する。 */
+bool ecu_maps_begin(EcuMapStore *store, EcuMapPermit permit);
+/* 復号済みの1表（X軸、Y軸、Y行X列のセルの順）を作業領域へコピーする。
+ * countは実際のfloat要素数。通信上の形式は規定しない。失敗時は編集を破棄。 */
+bool ecu_maps_stage(EcuMapStore *store, EcuMapPermit permit, EcuMapKind kind,
+                    const float *data, size_t count);
+/* 全表の基本検証と停止再確認に成功した場合のみRAMを一括切替する。
+ * Flashへの保存や実出力許可は行わない。失敗時は編集を破棄する。 */
+bool ecu_maps_commit(EcuMapStore *store, EcuMapPermit permit);
+/* 切断・失効・操作取消時に未確定の変更を破棄する。 */
+void ecu_maps_abort(EcuMapStore *store);
+/* 確定済み3表を種類順に返す。未確定はNULL。次の確定後は再取得する。 */
+const EcuTable2 *ecu_maps_active(const EcuMapStore *store);
+/* 編集中の1表を読戻す。未設定はNULL。次の編集操作までのみ参照可。 */
+const EcuTable2 *ecu_maps_preview(EcuMapStore *store, EcuMapPermit permit, EcuMapKind kind);
+
+#endif

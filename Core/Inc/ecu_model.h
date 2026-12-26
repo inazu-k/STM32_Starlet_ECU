@@ -9,7 +9,7 @@ typedef struct {
     const float *x, *y, *values;
     size_t nx, ny;
 } EcuTable2;
-typedef enum { ECU_MAP_VE, ECU_MAP_LAMBDA, ECU_MAP_IGNITION } EcuMapKind;
+typedef enum { ECU_MAP_VE, ECU_MAP_LAMBDA, ECU_MAP_IGNITION, ECU_MAP_COUNT } EcuMapKind;
 /* 設定更新前に復号済みの表全体を検査する。各長さは受信した寸法とは
  * 独立に確認した実データの要素数。軸・セルの基本条件をすべて満たせばtrue。
  * 互換版ごとの寸法・校正範囲・停止条件は設定管理側で別途検証する。 */

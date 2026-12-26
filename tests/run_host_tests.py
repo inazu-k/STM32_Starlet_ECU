@@ -13,6 +13,8 @@ cases = {
     'injection_sync': ['tests/injection_sync_test.c', 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c',
                        'Core/Src/injection_sync.c', 'Core/Src/injection_plan.c', 'Core/Src/ecu_model.c'],
     'ecu_model': ['tests/ecu_model_test.c', 'Core/Src/ecu_model.c', 'Core/Src/injection_plan.c', 'Core/Src/engine_sync.c'],
+    'ecu_maps': ['tests/ecu_maps_test.c', 'Core/Src/ecu_maps.c', 'Core/Src/ecu_model.c',
+                 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
     'ecu_regression': ['tests/ecu_regression_test.c', 'Core/Src/ecu_model.c', 'Core/Src/injection_plan.c', 'Core/Src/engine_sync.c'],
     'model_boundary': ['tests/model_boundary_test.c', 'Core/Src/ecu_model.c', 'Core/Src/injection_plan.c'],
     'sensors': ['tests/sensor_test.c', 'Core/Src/efi_calc.c'],

@@ -22,6 +22,7 @@ set(MX_Application_Src
     ${CMAKE_SOURCE_DIR}/Core/Src/main.c
     ${CMAKE_SOURCE_DIR}/Core/Src/efi_calc.c
     ${CMAKE_SOURCE_DIR}/Core/Src/ecu_model.c
+    ${CMAKE_SOURCE_DIR}/Core/Src/ecu_maps.c
     ${CMAKE_SOURCE_DIR}/Core/Src/injection_plan.c
     ${CMAKE_SOURCE_DIR}/Core/Src/injection_sync.c
     ${CMAKE_SOURCE_DIR}/Core/Src/stm32f4xx_it.c
