@@ -53,3 +53,7 @@ build/*
 # Python host test artifacts
 __pycache__/
 *.pyc
+
+# ローカルのCodex添付とCubeMX生成のstartup（外部SDKからも取得可能）
+/.codex-remote-attachments/
+/startup_stm32f446xx.s
