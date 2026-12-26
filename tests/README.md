@@ -18,6 +18,11 @@ ctest --test-dir build/sync-host --output-on-failure
 
 
 
+## NE/Gから論理噴射方式までの統合試験
+
+`ctest --test-dir build/sync-host -R "^injection_sync$" --output-on-failure` で単独実行できる。
+[injection_sync_test.c](injection_sync_test.c)では、模擬時計1 MHzで400 rpmと500 rpmの歯列を作り、初回歯から停止・再始動までを一括処理した場合と1件ずつ処理した場合で比較する。初回待機、同期成立、低回転復帰、要求時刻、仮想予約の取消と終了保持、停止時の破棄、異常ラッチ、キュー満杯・あふれ、取出し中の欠落、時刻周回を検証する。予約は試験側で作る。出力波形や実機の遅延は測定しない。
+
 ## CMakeを使わない実行と追加試験
 
 ```sh

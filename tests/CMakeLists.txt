@@ -17,6 +17,9 @@ add_host_test(engine_sync engine_sync_tests
     engine_sync_test.c ../Core/Src/engine_sync.c)
 add_host_test(engine_sync_service engine_sync_service_tests
     engine_sync_service_test.c ../Core/Src/engine_sync.c ../Core/Src/engine_sync_service.c)
+add_host_test(injection_sync injection_sync_tests
+    injection_sync_test.c ../Core/Src/engine_sync.c ../Core/Src/engine_sync_service.c
+    ../Core/Src/injection_sync.c ../Core/Src/injection_plan.c ../Core/Src/ecu_model.c)
 add_host_test(ecu_model ecu_model_tests
     ecu_model_test.c ../Core/Src/ecu_model.c ../Core/Src/injection_plan.c ../Core/Src/engine_sync.c)
 add_host_test(sensors sensor_tests sensor_test.c ../Core/Src/efi_calc.c)
@@ -27,6 +30,6 @@ add_host_test(model_boundary model_boundary_tests
 
 # ADC試験では実機用main.hよりHALスタブを優先する。
 target_include_directories(sensor_tests BEFORE PRIVATE stubs)
-foreach(target ecu_model_tests ecu_regression_tests model_boundary_tests)
+foreach(target ecu_model_tests ecu_regression_tests model_boundary_tests injection_sync_tests)
     target_link_libraries(${target} PRIVATE m)
 endforeach()

@@ -6,8 +6,10 @@
 #define SYNC_BENCH_MIN_US 500U
 #define SYNC_BENCH_MAX_US 100000U
 #define SYNC_BENCH_STOP_US 250000U
+#define SYNC_TICK_HZ 1000000U
 
 static EngineSyncService service;
+static InjectionSync injection;
 static TIM_HandleTypeDef timebase;
 
 static uint32_t enter(void *context)
@@ -40,9 +42,9 @@ bool engine_sync_board_init(void)
     if ((RCC->CFGR & RCC_CFGR_PPRE1) != 0U) clock *= 2U;
     /* Current project uses the default TIMPRE=0 APB timer clock rule. */
     if ((RCC->DCKCFGR & RCC_DCKCFGR_TIMPRE) != 0U ||
-        clock < 1000000U || clock % 1000000U != 0U) return false;
+        clock < SYNC_TICK_HZ || clock % SYNC_TICK_HZ != 0U) return false;
     timebase.Instance = TIM5;
-    timebase.Init.Prescaler = clock / 1000000U - 1U;
+    timebase.Init.Prescaler = clock / SYNC_TICK_HZ - 1U;
     timebase.Init.CounterMode = TIM_COUNTERMODE_UP;
     timebase.Init.Period = UINT32_MAX;
     timebase.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
@@ -53,6 +55,7 @@ bool engine_sync_board_init(void)
     SyncConfig config = {SYNC_BENCH_MIN_US, SYNC_BENCH_MAX_US, SYNC_BENCH_STOP_US};
     SyncPlatform platform = {enter, leave, now, NULL};
     if (!engine_sync_service_init(&service, config, platform)) return false;
+    injection = (InjectionSync){.timer_hz = SYNC_TICK_HZ};
 
     __HAL_RCC_GPIOC_CLK_ENABLE();
     __HAL_RCC_GPIOB_CLK_ENABLE();
@@ -84,7 +87,12 @@ void engine_sync_board_ne_irq(void)
 
 void engine_sync_board_run(void)
 {
-    engine_sync_service_run(&service);
+    engine_sync_service_run_observed(&service, injection_sync_event, &injection);
+}
+
+InjectionSync engine_sync_board_injection_status(void)
+{
+    return injection;
 }
 
 SyncStatus engine_sync_board_status(void)

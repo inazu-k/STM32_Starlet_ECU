@@ -18,6 +18,15 @@ typedef struct {
     SyncMarker marker;
 } SyncInputEvent;
 
+/* mainで1件ずつ通知。FIRSTは正常な初回歯のみ。NEには周期・G異常も含む。
+ * tickは歯の取得時刻、停止期限、または欠落の復旧処理時刻。
+ * coreは通知中のみ参照可。コールバックからサービスを再実行しない。 */
+typedef enum {
+    SYNC_EVENT_FIRST, SYNC_EVENT_NE, SYNC_EVENT_STOP, SYNC_EVENT_LOSS
+} SyncEventKind;
+typedef void (*SyncObserver)(void *context, SyncEventKind kind, uint32_t tick,
+                             const EngineSync *core);
+
 typedef struct {
     EngineSync core;
     uint32_t dropped_events;
@@ -50,6 +59,9 @@ void engine_sync_service_push_isr(EngineSyncService *service, uint32_t tick,
 void engine_sync_service_loss_isr(EngineSyncService *service);
 /* Main only, bounded to at most one queue capacity of events per invocation. */
 void engine_sync_service_run(EngineSyncService *service);
+/* runと同じ件数制限で処理し、排他区間を抜けてから処理順に通知する。 */
+void engine_sync_service_run_observed(EngineSyncService *service,
+                                      SyncObserver observer, void *context);
 /* Main only; locks to return a coherent result including pending input loss. */
 SyncStatus engine_sync_service_get_status(EngineSyncService *service);
 

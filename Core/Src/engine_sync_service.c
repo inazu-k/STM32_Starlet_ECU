@@ -14,12 +14,13 @@ static void account(EngineSyncService *s, SyncState before, bool had_ne)
         increment(&s->stops);
 }
 
-static void poll(EngineSyncService *s, uint32_t tick)
+static bool poll(EngineSyncService *s, uint32_t tick)
 {
     SyncState before = s->core.state;
     bool had_ne = s->core.have_ne;
     engine_sync_poll(&s->core, tick);
     account(s, before, had_ne);
+    return had_ne && !s->core.have_ne;
 }
 
 /* Caller holds the platform critical section. Producer remains suspended. */
@@ -74,17 +75,35 @@ void engine_sync_service_push_isr(EngineSyncService *s, uint32_t tick,
 
 void engine_sync_service_run(EngineSyncService *s)
 {
+    engine_sync_service_run_observed(s, NULL, NULL);
+}
+
+/* 停止期限は処理時刻や再始動歯の時刻によらない。 */
+static void notify_stop(EngineSyncService *s, SyncObserver observer, void *context)
+{
+    if (observer)
+        observer(context, SYNC_EVENT_STOP,
+                 s->core.last_tick + s->core.config.stop_timeout_ticks, &s->core);
+}
+
+void engine_sync_service_run_observed(EngineSyncService *s,
+                                      SyncObserver observer, void *context)
+{
     if (s == NULL || !s->initialized) return;
-    for (unsigned n = 0; n < SYNC_QUEUE_CAPACITY; ++n) {
+    /* 最後の1回は欠落確認と空キューの停止判定だけを行う。 */
+    for (unsigned n = 0; n <= SYNC_QUEUE_CAPACITY; ++n) {
         uint32_t key = s->platform.enter(s->platform.context);
         if (recover(s)) {
+            uint32_t tick = s->platform.now(s->platform.context);
             s->platform.leave(s->platform.context, key);
+            if (observer) observer(context, SYNC_EVENT_LOSS, tick, &s->core);
             return;
         }
-        if (s->count == 0) {
+        if (s->count == 0 || n == SYNC_QUEUE_CAPACITY) {
             /* Empty check, clock sample and poll cannot race with the ISR. */
-            poll(s, s->platform.now(s->platform.context));
+            bool stopped = s->count == 0 && poll(s, s->platform.now(s->platform.context));
             s->platform.leave(s->platform.context, key);
+            if (stopped) notify_stop(s, observer, context);
             return;
         }
         SyncInputEvent event = s->queue[s->tail];
@@ -92,17 +111,19 @@ void engine_sync_service_run(EngineSyncService *s)
         --s->count;
         s->platform.leave(s->platform.context, key);
 
-        if (event.generation != s->generation) continue;
-        poll(s, event.tick); /* Stop/restart boundary before a new tooth. */
+        if (event.generation != s->generation || s->loss_pending) continue;
+        if (poll(s, event.tick)) notify_stop(s, observer, context);
+        if (s->loss_pending) continue;
         SyncState before = s->core.state;
         bool had_ne = s->core.have_ne;
         engine_sync_tooth(&s->core, event.tick, event.marker);
         account(s, before, had_ne);
+        if (observer && !s->loss_pending) {
+            SyncEventKind kind = !had_ne && event.marker != SYNC_G_INVALID
+                               ? SYNC_EVENT_FIRST : SYNC_EVENT_NE;
+            observer(context, kind, event.tick, &s->core);
+        }
     }
-    uint32_t key = s->platform.enter(s->platform.context);
-    if (!recover(s) && s->count == 0)
-        poll(s, s->platform.now(s->platform.context));
-    s->platform.leave(s->platform.context, key);
 }
 
 SyncStatus engine_sync_service_get_status(EngineSyncService *s)
