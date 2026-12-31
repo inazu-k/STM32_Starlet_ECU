@@ -1,10 +1,10 @@
 """試験専用.iniから要求を作り、Cの応答を独立に復号する。"""
+import argparse
 import configparser
 import csv
 from pathlib import Path
 import struct
 import subprocess
-import sys
 
 expected = {
     "veRPM": ("rpm", "[2]", (100, 400)),
@@ -19,7 +19,24 @@ expected = {
 }
 
 
-def check(binary):
+def serial_read(port, requests, signature):
+    import serial  # 実ポートを指定した場合のみ必要
+
+    result = bytearray()
+    with serial.Serial(port, 115200, timeout=1, write_timeout=1) as uart:
+        uart.reset_input_buffer()
+        for request, n in requests:
+            uart.write(request)
+            data = uart.read(n)
+            if len(data) != n:
+                raise TimeoutError(f"{request.hex()}: {len(data)}/{n} bytes")
+            if request == b"ID" and data != signature:
+                raise ValueError(f"Unexpected bench signature {data!r}")
+            result.extend(data)
+    return result
+
+
+def check(binary, port):
     if not __debug__:
         raise RuntimeError("ts_ini_test requires Python assertions")
     text = Path(__file__).with_name("ts_host.ini").read_text(encoding="ascii")
@@ -43,13 +60,20 @@ def check(binary):
             if line.strip().startswith("readOnly")} == set(expected)
 
     # 最大長と、F32の途中で分割する長さで全ページを再構成する。
-    requests = bytearray()
+    assert (query, signature, prefix) == (b"ID", b"Starlet HOST RO 1", b"M1")
+    assert (size, block, order) == (108, 32, ">")
+    requests = []
     for step in (block, 7):
-        requests.extend(query)
+        requests.append((query, len(signature)))
         for start in range(0, size, step):
-            requests.extend(prefix + struct.pack(order + "HH", start, min(step, size - start)))
-    result = subprocess.run([binary, "--stdio"], input=requests,
-                            stdout=subprocess.PIPE, check=True, timeout=10).stdout
+            count = min(step, size - start)
+            requests.append((prefix + struct.pack(order + "HH", start, count), count))
+    if port is not None:
+        result = serial_read(port, requests, signature)
+    else:
+        stream = b"".join(request for request, _ in requests)
+        result = subprocess.run([binary, "--stdio"], input=stream,
+                                stdout=subprocess.PIPE, check=True, timeout=10).stdout
     page = result[len(signature):len(signature) + size]
     assert len(page) == size and result == (signature + page) * 2
     pos = 0
@@ -63,4 +87,9 @@ def check(binary):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("binary", nargs="?", help="ホスト試験実行ファイル")
+    source.add_argument("--port", help="STARLET_TS_BENCH専用のポート名（例 COM5）")
+    args = parser.parse_args()
+    check(args.binary, args.port)

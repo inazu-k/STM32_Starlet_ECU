@@ -18,6 +18,9 @@ cases = {
                  'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
     'ts_readout': ['tests/ts_readout_test.c', 'Core/Src/ts_readout.c', 'Core/Src/ecu_maps.c',
                    'Core/Src/ecu_model.c', 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
+    'ts_uart': ['tests/ts_uart_test.c', 'Core/Src/ts_bench.c', 'Core/Src/ts_uart_board.c',
+                'Core/Src/ts_readout.c', 'Core/Src/ecu_maps.c', 'Core/Src/ecu_model.c',
+                'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
     'ecu_regression': ['tests/ecu_regression_test.c', 'Core/Src/ecu_model.c', 'Core/Src/injection_plan.c', 'Core/Src/engine_sync.c'],
     'model_boundary': ['tests/model_boundary_test.c', 'Core/Src/ecu_model.c', 'Core/Src/injection_plan.c'],
     'sensors': ['tests/sensor_test.c', 'Core/Src/efi_calc.c'],
@@ -30,5 +33,5 @@ with tempfile.TemporaryDirectory(prefix='starlet-tests-') as tmp:
             '-UNDEBUG', '-Itests/stubs', '-ICore/Inc', *sources, '-lm', '-o', binary]
         subprocess.run(command, cwd=root, check=True)
         subprocess.run([binary], check=True)
-        if name == 'ts_readout':
+        if name in ('ts_readout', 'ts_uart'):
             subprocess.run([sys.executable, 'tests/ts_ini_test.py', binary], cwd=root, check=True)

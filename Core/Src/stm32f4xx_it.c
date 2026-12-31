@@ -22,6 +22,9 @@
 #include "stm32f4xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#ifdef STARLET_TS_BENCH
+#include "ts_uart_board.h"
+#endif
 #ifdef STARLET_SYNC_BENCH
 #include "engine_sync_board.h"
 #endif
@@ -203,6 +206,13 @@ void SysTick_Handler(void)
 /******************************************************************************/
 
 /* USER CODE BEGIN 1 */
+#ifdef STARLET_TS_BENCH
+void USART2_IRQHandler(void)
+{
+  ts_uart_board_irq();
+}
+#endif
+
 #ifdef STARLET_SYNC_BENCH
 void EXTI9_5_IRQHandler(void)
 {

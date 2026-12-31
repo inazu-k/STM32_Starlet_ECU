@@ -55,10 +55,9 @@ static uint8_t *put_f32(uint8_t *dst, const float *src, size_t count, bool littl
     return dst;
 }
 
-static bool capture(TsReadout *s, const EcuMapStore *store)
+static bool capture(TsReadout *s, const EcuTable2 *maps)
 {
-    const EcuTable2 *maps = ecu_maps_active(store);
-    if (!maps || store->editing) return false;
+    if (!maps) return false;
     uint8_t *dst = s->page;
     for (unsigned i = 0; i < ECU_MAP_COUNT; ++i) {
         EcuTable2 t = maps[i];
@@ -76,6 +75,14 @@ static bool capture(TsReadout *s, const EcuMapStore *store)
 size_t ts_readout_reply(TsReadout *s, const EcuMapStore *store,
                         const uint8_t *request, size_t length,
                         uint8_t *reply, size_t capacity)
+{
+    const EcuTable2 *maps = store && !store->editing ? ecu_maps_active(store) : NULL;
+    return ts_readout_reply_tables(s, maps, request, length, reply, capacity);
+}
+
+size_t ts_readout_reply_tables(TsReadout *s, const EcuTable2 *maps,
+                               const uint8_t *request, size_t length,
+                               uint8_t *reply, size_t capacity)
 {
     if (!s || !s->profile || !request || !reply) return 0;
     const TsReadProfile *p = s->profile;
@@ -96,7 +103,7 @@ size_t ts_readout_reply(TsReadout *s, const EcuMapStore *store,
     if (!count || count > p->blocking_factor || count > capacity ||
         offset >= s->page_size || count > s->page_size - offset) return 0;
     if (!s->captured) {
-        if (!capture(s, store)) return 0;
+        if (!capture(s, maps)) return 0;
         s->captured = true;
     }
     memcpy(reply, s->page + offset, count);

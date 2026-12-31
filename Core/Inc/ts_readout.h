@@ -36,4 +36,10 @@ size_t ts_readout_reply(TsReadout *s, const EcuMapStore *store,
                         const uint8_t *request, size_t length,
                         uint8_t *reply, size_t capacity);
 
+/* 設定RAMと独立した読出し専用3表を使う場合。各配列の長さは呼出し元が保証する。
+ * 接続中にデータ供給元を切り替えない。設定RAMには上のAPIを使う。 */
+size_t ts_readout_reply_tables(TsReadout *s, const EcuTable2 *maps,
+                               const uint8_t *request, size_t length,
+                               uint8_t *reply, size_t capacity);
+
 #endif

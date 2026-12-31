@@ -22,6 +22,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#ifdef STARLET_TS_BENCH
+#include "ts_uart_board.h"
+#endif
 #ifdef STARLET_SYNC_BENCH
 #include "engine_sync_board.h"
 #endif
@@ -111,6 +114,9 @@ int main(void)
   if (!engine_sync_board_init()) Error_Handler();
 #endif
 
+#ifdef STARLET_TS_BENCH
+  if (!ts_uart_board_init()) Error_Handler();
+#endif
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -130,6 +136,9 @@ int main(void)
     /* 燃料・点火要求は校正済み入力の供給後に接続する（確認リスト参照）。 */
     
     /* USER CODE BEGIN 3 */
+#ifdef STARLET_TS_BENCH
+    ts_uart_board_run();
+#endif
   }
   /* USER CODE END 3 */
 }

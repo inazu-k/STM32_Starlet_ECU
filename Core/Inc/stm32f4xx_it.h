@@ -56,6 +56,9 @@ void DebugMon_Handler(void);
 void PendSV_Handler(void);
 void SysTick_Handler(void);
 /* USER CODE BEGIN EFP */
+#ifdef STARLET_TS_BENCH
+void USART2_IRQHandler(void);
+#endif
 #ifdef STARLET_SYNC_BENCH
 void EXTI9_5_IRQHandler(void);
 #endif

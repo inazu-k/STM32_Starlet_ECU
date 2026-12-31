@@ -23,7 +23,7 @@
 
 同期コア・ベンチ用GPIO取得に加え、TDC校正角、回転数換算、テーブル補間、燃料分配、論理噴射予約を実装しています。ADCはセンサ別の生値と取得成否を公開し、PC10/PB7の試作用トグルは無効化しました。追加した計算・予約モジュールは実出力に未接続です。点火・ISCV・設定通信・Flash保存や物理量校正は未確定仕様の回答待ちで、実機用ファームウェアの完成を意味しません。
 
-TunerStudio用の識別応答・確定3表の分割読出しは[ホスト試験専用定義](tests/README.md#ts-readout)で検証できます。実機のUARTには未接続で、書込み・保存は行いません。
+`STARLET_TS_BENCH=ON` は[識別・分割読出しの通信試験](tests/README.md#ts-readout)専用です。USART2から試験用固定3表だけを返します。同期ベンチとは独立で、どちらも既定OFFです。設定RAMの書込み、Flash保存、実出力は行いません。実ボードとTunerStudio MSの接続は未検証です。
 
 - [実装状況とAPIの利用契約](Docs_design/IMPLEMENTATION_STATUS.md)
 - [仕様追加確認リスト](Docs_design/IMPLEMENTATION_CONFIRMATIONS.md)
@@ -66,7 +66,7 @@ cmake --preset Debug -DSTM32CUBE_F4_PATH=../STM32CubeF4 -DSTARLET_SYNC_BENCH=ON
 cmake --build --preset Debug
 ```
 
-NE=PC6/CN10-4の立下り割り込み、G1=PB8/CN10-3、G2=PB9/CN10-5、TIM5=1 MHzの時刻基準を使います。TIM2は既存試作処理用のままです。入力は整形済み3.3 V信号を前提とします。NE周期500〜100000 µs、停止250000 µsは信号発生器用の仮設定であり、実機用の確定値ではありません。通常構成へ戻す場合は`-DSTARLET_SYNC_BENCH=OFF`を指定します。
+NE=PC6/CN10-4の立下り割り込み、G1=PB8/CN10-3、G2=PB9/CN10-5、TIM5=1 MHzの時刻基準を使います。TIM2は既存試作処理用のままです。入力は整形済み3.3 V信号を前提とします。NE周期500〜100000 µs、停止250000 µsは信号発生器用の仮設定であり、実機用の確定値ではありません。通常構成へ戻す場合は`-DSTARLET_SYNC_BENCH=OFF -DSTARLET_TS_BENCH=OFF`を指定します。
 
 イベントキューは64件で、mainのADC試作処理の前後に同期サービスを実行します。`engine_sync_board_status()`で同期状態・キュー占有数・欠落数・停止回数を取得できます。詳細は[ソフトウェア設計書](Docs_design/ECU_Software_Design.md)を参照してください。
 

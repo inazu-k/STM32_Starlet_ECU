@@ -28,10 +28,17 @@ add_host_test(ecu_maps ecu_maps_tests
 add_host_test(ts_readout ts_readout_tests
     ts_readout_test.c ../Core/Src/ts_readout.c ../Core/Src/ecu_maps.c
     ../Core/Src/ecu_model.c ../Core/Src/engine_sync.c ../Core/Src/engine_sync_service.c)
+add_host_test(ts_uart ts_uart_tests
+    ts_uart_test.c ../Core/Src/ts_bench.c ../Core/Src/ts_uart_board.c
+    ../Core/Src/ts_readout.c ../Core/Src/ecu_maps.c ../Core/Src/ecu_model.c
+    ../Core/Src/engine_sync.c ../Core/Src/engine_sync_service.c)
+target_include_directories(ts_uart_tests BEFORE PRIVATE stubs)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME ts_ini COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/ts_ini_test.py" "$<TARGET_FILE:ts_readout_tests>")
+    add_test(NAME ts_uart_ini COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ts_ini_test.py" "$<TARGET_FILE:ts_uart_tests>")
 endif()
 add_host_test(sensors sensor_tests sensor_test.c ../Core/Src/efi_calc.c)
 add_host_test(ecu_regression ecu_regression_tests
@@ -41,6 +48,6 @@ add_host_test(model_boundary model_boundary_tests
 
 # ADC試験では実機用main.hよりHALスタブを優先する。
 target_include_directories(sensor_tests BEFORE PRIVATE stubs)
-foreach(target ts_readout_tests ecu_model_tests ecu_maps_tests ecu_regression_tests model_boundary_tests injection_sync_tests)
+foreach(target ts_uart_tests ts_readout_tests ecu_model_tests ecu_maps_tests ecu_regression_tests model_boundary_tests injection_sync_tests)
     target_link_libraries(${target} PRIVATE m)
 endforeach()

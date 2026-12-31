@@ -52,7 +52,7 @@ bash tools/check.sh --firmware
 git diff --check
 ```
 
-ホスト試験に続いて通常構成と同期ベンチ構成を別々にビルドする。成果物は `build/check-arm-OFF/stm32_starlet_ecu.elf` と `build/check-arm-ON/stm32_starlet_ecu.elf`。SDKが欠けていれば失敗する。ホスト試験の結果と区別して報告する。実機書込み・信号計測・TunerStudio接続は行わない。
+ホスト試験に続いて、通常（OFF）、同期のみ（ON）、USART2通信のみ（TS）、両ベンチ併用（ON-TS）の4構成をビルドする。成果物は `build/check-arm-<構成>/stm32_starlet_ecu.elf`。SDKが欠けていれば失敗する。ホスト試験の結果と区別して報告する。実機書込み・信号計測・TunerStudio接続は行わない。
 
 ## クラウドへの依頼例
 

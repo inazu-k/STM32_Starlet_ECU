@@ -56,13 +56,27 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全10件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` を除く9件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全12件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く10件になる。
 
 ```sh
 bash tools/check.sh
-ctest --test-dir build/check-host -R '^ts_(readout|ini)$' --output-on-failure
+ctest --test-dir build/check-host -R '^ts_(readout|ini|uart|uart_ini)$' --output-on-failure
 ```
 
 - [ts_readout_test.c](ts_readout_test.c) は起動直後、編集時、誤ったページ、短い要求、容量不足、寸法不一致、2バイトの長さとオフセット、両バイト順、切断、再識別を確認する。分割中にRAMを2回切り替えて同じ面を再利用し、旧値を読み終えてから新値を取得できることも検証する。
-- [ts_ini_test.py](ts_ini_test.py) は [ts_host.ini](ts_host.ini) の定義から要求を組み立て、ホスト試験実行ファイルの `--stdio` にバイナリで渡す。32バイトと7バイトの分割で同じ108バイトを読み、独立した各軸、単位、セル順、負の進角と端数を照合する。ホスト専用の試験データであり、実機に書き込まない。
+- [ts_ini_test.py](ts_ini_test.py) は [ts_host.ini](ts_host.ini) の定義から要求を組み立て、ホスト試験実行ファイルの `--stdio` にバイナリで渡す。32バイトと7バイトの分割で同じ108バイトを読み、独立した各軸、単位、セル順、負の進角と端数を照合する。試験データを車両の校正値には使用しない。
 - ホスト例では `49 44` に対し `Starlet HOST RO 1`、続く `4D 31 00 00 00 04` に対し `42 C8 00 00`（VEの先頭回転数100 rpm）が返る。実アプリでの.ini受理、シリアル接続、実時間動作は別途検証する。
+- [ts_uart_test.c](ts_uart_test.c) はUSART2のレジスタと時刻を模擬し、分割・連続受信、送信中の入力、時刻周回、期限切れ、過負荷、エラー、再識別を確認する。`ts_uart_ini` は同じ.iniでこの割込み経路の応答も照合する。
+
+### NUCLEOでの読出し確認（手動・未実施）
+
+1. 負荷と車両配線を切り離したベンチで、[ビルド環境](../Docs_design/Codex_Cloud.md)の `bash tools/check.sh --firmware` が作る `build/check-arm-TS/stm32_starlet_ecu.elf` を対象にする。TS構成は通信のみ有効。試験コマンドはボードへの書込みを行わない。
+2. USART2（PA2 TX、PA3 RX）とPCの接続・電圧・ジャンパを確認する。PC側のポートを他のアプリから解放し、対象のポート名に置き換える。pySerialはこの手動試験だけで使用する。
+
+```sh
+python -m pip install pyserial==3.5
+python tests/ts_ini_test.py --port COM5
+```
+
+3. 115200 bps・8N1で識別後、108バイトの固定表を32バイトと7バイトに分けて2度読み、全軸・全セルを照合する。署名不一致や応答不足は失敗。切断・再接続後も同じ結果を確認する。通信エラー時は再識別からやり直す。
+4. 次に対象版のTunerStudio MSで試験用.iniの読込みと通信記録を確認する。試験用署名は `Starlet HOST RO 1`。版、経路、要求列、応答長、再接続結果を記録する。試験用.iniの対応版は未確定。書込みやBurnは対象外。
