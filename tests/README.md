@@ -199,6 +199,31 @@ ctest --test-dir build/sync-host -R "^engine_(restart|threshold)$" --output-on-f
 - 500 rpm・1歯欠落の `ratio_long` は20、30、40 msの歯を棄却し、45 msで停止。最終処理歯から5 msしか経っておらず編集を拒否する。50 msで再入力がある。300 rpm・1歯欠落の `ratio` は30 msの停止期限まで受信がなく、次の受信は33,334 µs。停止期限の時点で実際に停止した場合と同じ入力履歴になり、NEだけで両者を区別できない。
 - [同期サービス試験](engine_sync_service_test.c)では取得欠落時の判定保留、重複時刻、Gだけの異常、32 bit時計周回と長時間停止を検査する。[保存試験](ts_burn_test.c)では棄却後の無入力確認の1 tick手前と境界、監視未確認時の拒否、停止通知と同時の再入力、模擬保存・復元を検査する。
 
+<a id="rotation-monitor"></a>
+### 独立した回転監視と設定変更の保護
+
+```sh
+ctest --test-dir build/sync-host -R "^ts_rotation$" --output-on-failure
+./build/sync-host/engine_restart_tests --rotation > build/sync-host/rotation.csv
+```
+
+[欠歯試験](engine_restart_test.c)では回転を継続したまま、従来と同じ11,265条件を再生する。`profile,rpm,missing` で停止診断CSVと対応付ける。停止期限と次のNEの間に空きがある5,497条件で、同じ模擬時刻に回転中・監視異常・誤った停止の各報告を与え、それぞれRAM編集を開始できるか試す。外部許可3項目は真とする。各列は開始できたとき1、開始できない場合と空きがない場合は0。独立監視の有無で仮想噴射・点火の全イベントが一致することも確認する。
+
+| 列 | 独立監視の模擬入力 | 編集を開始できた条件数 |
+|---|---|---:|
+| edit_baseline | 独立監視を使用しない従来設定 | 1,781 |
+| edit_moving | 回転中 | 0 |
+| edit_fault | 監視異常 | 0 |
+| edit_false_stop | 回転中に誤って停止を報告 | 1,781 |
+
+この試験は独立監視の報告を直接与える。センサの検出性能や信号伝送の遅延は含めない。誤った停止報告が新しい観測として届くと、NEが途絶えている間は両方の停止条件を満たし得る。
+
+[ts_rotation_test.c](ts_rotation_test.c)は、NE断のまま独立監視だけが回転を報告するケース、初回の停止確認前、未処理のNE、取得欠落、期限の1 tick手前と一致、時刻の周回、停止報告の更新と世代飽和を検査する。テスト値は報告の有効期間1,000 tick。実機用の既定値は設けない。
+
+- 回転中・不明・監視異常・期限切れ・一時回転後の再停止・期限到達時の停止再報告をRAM確定前と模擬保存の6段階で試す。保存途中で失効する36通りすべてで新しい完了印を残さず、再起動で前の世代を復元する。
+- 最終の排他区間に入る直前にも一時回転または期限切れを挿入し、RAM切替と保存を拒否する。新たな停止報告と再識別後は別の編集を保存できる。
+- 実車の独立信号、ピン、通信、Flash処理、実出力は試験対象外。ボードの既存初期化ではこの監視を有効にしない。
+
 ### 500 rpmでの方式切替と判定遅れ
 
 [engine_threshold_test.c](engine_threshold_test.c)は499・500・501 rpm一定と、480→500、520→500、499↔501、480↔520 rpmの9条件。49番目（0始まり）から速度を切り替える。取得時刻のジッタなし1回と±5・±20 µs各16回で計297試行。各入力を4方式で判定し、同期成立直後の25～120番を比較する。現行方式は統合シミュレーションの実際の噴射方式とも照合し、他の3方式は回転状態の判定だけを比較する。
@@ -245,7 +270,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全24件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く22件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全25件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く23件になる。
 
 ```sh
 bash tools/check.sh

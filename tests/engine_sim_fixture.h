@@ -67,20 +67,27 @@ static void trace(void *context, uint32_t tick, EngineSimEdge edge, unsigned ind
     }
 }
 
-static void init_timed(Fixture *f, float offset, float end_a, SyncConfig config, SyncChecks checks)
+static void init_timed(Fixture *f, float offset, float end_a, SyncConfig config, SyncChecks checks,
+                       uint32_t rotation_valid_ticks)
 {
     static const float volts[] = {12}, rpm[] = {500}, dead[] = {1}, dwell[] = {3};
     const EcuMapShape shapes[] = {{1,1}, {1,1}, {1,1}};
     const float data[][3] = {{500,60,100}, {500,60,1}, {500,60,15}};
     const EcuMapPermit permit = {true,true,true};
     *f = (Fixture){.now = UINT32_MAX - 303000 - config.stop_timeout_ticks};
-    assert(engine_sync_service_init_checked(&f->service, config,
-                                            (SyncPlatform){enter,leave,now,f}, checks));
+    SyncPlatform platform = {enter,leave,now,f};
+    if (rotation_valid_ticks)
+        assert(engine_sync_service_init_monitored(&f->service, config, platform, checks,
+                                                  rotation_valid_ticks));
+    else
+        assert(engine_sync_service_init_checked(&f->service, config, platform, checks));
     assert(ecu_maps_init(&f->maps, &f->service, shapes, f->ram, 18));
     engine_sync_service_push_reference_isr(&f->service, f->now, true, false,
                                            checks.reference_tooth ? SYNC_REF_LOW : SYNC_REF_HIGH);
     f->now += config.stop_timeout_ticks;
     engine_sync_service_run(&f->service);
+    if (rotation_valid_ticks)
+        engine_sync_service_report_rotation(&f->service, SYNC_ROTATION_STOPPED);
     assert(ecu_maps_begin(&f->maps, permit));
     for (unsigned i = 0; i < ECU_MAP_COUNT; ++i)
         assert(ecu_maps_stage(&f->maps, permit, (EcuMapKind)i, data[i], 3));
@@ -105,7 +112,7 @@ static void init_timed(Fixture *f, float offset, float end_a, SyncConfig config,
 
 static inline void init_checked(Fixture *f, float offset, float end_a, SyncChecks checks)
 {
-    init_timed(f, offset, end_a, (SyncConfig){500,20000,STOP}, checks);
+    init_timed(f, offset, end_a, (SyncConfig){500,20000,STOP}, checks, 0);
 }
 
 static inline void init(Fixture *f, float offset, float end_a)

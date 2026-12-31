@@ -13,6 +13,10 @@ simulation_sources = [
     'Core/Src/injection_sync.c', 'Core/Src/injection_plan.c', 'Core/Src/engine_sync.c',
     'Core/Src/engine_sync_service.c', 'Core/Src/ecu_maps.c', 'Core/Src/ecu_model.c',
 ]
+ts_burn_sources = [
+    'Core/Src/ts_burn.c', 'Core/Src/ts_edit.c', 'Core/Src/ts_readout.c', 'Core/Src/ecu_maps.c',
+    'Core/Src/ecu_model.c', 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c',
+]
 cases = {
     'engine_sync': ['tests/engine_sync_test.c', 'Core/Src/engine_sync.c'],
     'engine_sync_checks': ['tests/engine_sync_checks_test.c', 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
@@ -39,9 +43,8 @@ cases = {
     'ts_edit': ['tests/ts_edit_test.c', 'Core/Src/ts_edit.c', 'Core/Src/ts_readout.c',
                 'Core/Src/ecu_maps.c', 'Core/Src/ecu_model.c',
                 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
-    'ts_burn': ['tests/ts_burn_test.c', 'Core/Src/ts_burn.c', 'Core/Src/ts_edit.c',
-                'Core/Src/ts_readout.c', 'Core/Src/ecu_maps.c', 'Core/Src/ecu_model.c',
-                'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
+    'ts_burn': ['tests/ts_burn_test.c', *ts_burn_sources],
+    'ts_rotation': ['tests/ts_rotation_test.c', *ts_burn_sources],
     'ts_uart': ['tests/ts_uart_test.c', 'Core/Src/ts_bench.c', 'Core/Src/ts_uart_board.c',
                 'Core/Src/ts_readout.c', 'Core/Src/ecu_maps.c', 'Core/Src/ecu_model.c',
                 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],

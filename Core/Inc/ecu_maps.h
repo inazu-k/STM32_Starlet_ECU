@@ -22,7 +22,7 @@ typedef struct {
     size_t offset[ECU_MAP_COUNT + 1];
     EcuTable2 banks[2][ECU_MAP_COUNT];
     unsigned active, written;
-    uint32_t stop_id, capture_generation;
+    uint32_t stop_id, capture_generation, rotation_epoch;
     bool configured, editing;
 } EcuMapStore;
 
@@ -31,7 +31,8 @@ typedef struct {
 bool ecu_maps_init(EcuMapStore *store, EngineSyncService *sync,
                    const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count);
 /* 停止とNE無入力を確認し、確定値があれば作業領域へ複製する。
- * 無入力の確認には同期サービスの定期実行が必要。外部許可は別途確認する。 */
+ * 無入力の確認には同期サービスの定期実行が必要。独立監視が有効なら
+ * 同じ停止期間内の有効な停止報告も必須。外部許可は別途確認する。 */
 bool ecu_maps_begin(EcuMapStore *store, EcuMapPermit permit);
 /* 復号済みの1表（X軸、Y軸、Y行X列のセルの順）を作業領域へコピーする。
  * countは実際のfloat要素数。通信上の形式は規定しない。失敗時は編集を破棄。 */

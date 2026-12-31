@@ -48,11 +48,16 @@ static bool allowed(EcuMapStore *s, EcuMapPermit permit)
     if (!status.core.configured || status.core.have_ne || status.core.fault != SYNC_TIMEOUT ||
         !status.input_quiet || !status.stops || status.stops == UINT32_MAX)
         return false;
+    if (status.rotation != SYNC_ROTATION_DISABLED &&
+        (status.rotation != SYNC_ROTATION_STOPPED || status.rotation_epoch == UINT32_MAX))
+        return false;
     if (!s->editing) {
+        s->rotation_epoch = status.rotation_epoch;
         s->stop_id = status.stops;
         s->capture_generation = status.generation;
     }
-    return status.stops == s->stop_id && status.generation == s->capture_generation;
+    return status.stops == s->stop_id && status.generation == s->capture_generation &&
+           status.rotation_epoch == s->rotation_epoch;
 }
 
 bool ecu_maps_begin(EcuMapStore *s, EcuMapPermit permit)
@@ -151,11 +156,12 @@ bool ecu_maps_commit_marked(EcuMapStore *s, EcuMapPermit permit,
         ok = ecu_map_validate((EcuMapKind)i, t, t.nx, t.ny, t.nx * t.ny);
     }
     if (ok) {
-        /* 同期コア・出力条件の更新はmain専用。走査中にISRが変え得る
-         * キューと欠落だけを切替直前に再確認し、排他時間を一定に保つ。 */
+        /* 表の走査中に変化し得るNE入力・取得欠落・独立監視とその期限を
+         * RAM面と保存完了印の公開直前に同じ排他区間で再確認する。 */
         SyncPlatform p = s->sync->platform;
         uint32_t key = p.enter(p.context);
-        ok = s->sync->count == 0 && !s->sync->loss_pending;
+        ok = s->sync->count == 0 && !s->sync->loss_pending &&
+             engine_sync_service_rotation_allows_locked(s->sync, s->rotation_epoch);
         if (ok) {
             if (marker && *marker != value) *marker = value;
             if (s->written) s->active = next;

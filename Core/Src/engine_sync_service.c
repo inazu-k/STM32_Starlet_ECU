@@ -6,6 +6,28 @@ static void increment(uint32_t *value)
     if (*value != UINT32_MAX) ++*value;
 }
 
+/* 以下の監視状態はplatformの排他内だけで更新する。操作間に一度でも
+ * 停止報告が失効すれば、次の停止報告で元の編集を再開させない。 */
+static void set_rotation(EngineSyncService *s, SyncRotation next)
+{
+    if (s->rotation == SYNC_ROTATION_STOPPED && next != SYNC_ROTATION_STOPPED)
+        increment(&s->rotation_epoch);
+    s->rotation = next;
+}
+
+static void expire_rotation(EngineSyncService *s, uint32_t now)
+{
+    if ((s->rotation == SYNC_ROTATION_STOPPED || s->rotation == SYNC_ROTATION_MOVING) &&
+        now - s->rotation_tick >= s->rotation_valid_ticks)
+        set_rotation(s, SYNC_ROTATION_EXPIRED);
+}
+
+static void clear_quiet(EngineSyncService *s)
+{
+    s->input_quiet = false;
+    if (s->rotation == SYNC_ROTATION_STOPPED) set_rotation(s, SYNC_ROTATION_UNKNOWN);
+}
+
 static void account(EngineSyncService *s, SyncState before, bool had_ne)
 {
     if (before == SYNC_LOCKED && s->core.state != SYNC_LOCKED)
@@ -28,6 +50,7 @@ static bool poll(EngineSyncService *s, uint32_t tick)
 static bool poll_empty(EngineSyncService *s)
 {
     uint32_t now = s->platform.now(s->platform.context);
+    expire_rotation(s, now);
     bool stopped = poll(s, now);
     const EngineSync *core = &s->core;
     if (!core->have_ne && core->fault == SYNC_TIMEOUT && !core->capture_uncertain &&
@@ -44,7 +67,7 @@ static bool recover(EngineSyncService *s)
     s->count = 0;
     ++s->generation;
     SyncState before = s->core.state;
-    s->input_quiet = false;
+    clear_quiet(s);
     engine_sync_capture_loss(&s->core);
     account(s, before, s->core.have_ne);
     increment(&s->recoveries);
@@ -64,10 +87,51 @@ bool engine_sync_service_init_checked(EngineSyncService *s, SyncConfig config,
     if (s == NULL) return false;
     *s = (EngineSyncService){0};
     s->platform = platform;
+    s->rotation = SYNC_ROTATION_DISABLED;
     if (platform.enter == NULL || platform.leave == NULL || platform.now == NULL)
         return false;
     s->initialized = engine_sync_init_checked(&s->core, config, checks);
     return s->initialized;
+}
+
+bool engine_sync_service_init_monitored(EngineSyncService *s, SyncConfig config,
+                                        SyncPlatform platform, SyncChecks checks,
+                                        uint32_t valid_ticks)
+{
+    if (!engine_sync_service_init_checked(s, config, platform, checks)) return false;
+    if (!valid_ticks || valid_ticks > INT32_MAX) {
+        *s = (EngineSyncService){0};
+        return false;
+    }
+    s->rotation = SYNC_ROTATION_UNKNOWN;
+    s->rotation_valid_ticks = valid_ticks;
+    return true;
+}
+
+void engine_sync_service_report_rotation(EngineSyncService *s, SyncRotation state)
+{
+    if (!s || !s->initialized || !s->rotation_valid_ticks) return;
+    uint32_t key = s->platform.enter(s->platform.context);
+    uint32_t now = s->platform.now(s->platform.context);
+    expire_rotation(s, now);
+    if (state == SYNC_ROTATION_STOPPED) {
+        /* 以前の停止期間や未処理のNEより前の報告を次の編集に持ち越さない。 */
+        if (!s->input_quiet || s->count || s->loss_pending) state = SYNC_ROTATION_UNKNOWN;
+    } else if (state != SYNC_ROTATION_MOVING && state != SYNC_ROTATION_UNKNOWN) {
+        state = SYNC_ROTATION_FAULT;
+    }
+    set_rotation(s, state);
+    s->rotation_tick = now;
+    s->platform.leave(s->platform.context, key);
+}
+
+bool engine_sync_service_rotation_allows_locked(EngineSyncService *s, uint32_t epoch)
+{
+    if (!s || !s->initialized) return false;
+    if (!s->rotation_valid_ticks) return true;
+    expire_rotation(s, s->platform.now(s->platform.context));
+    return s->rotation == SYNC_ROTATION_STOPPED && epoch != UINT32_MAX &&
+           epoch == s->rotation_epoch;
 }
 
 void engine_sync_service_loss_isr(EngineSyncService *s)
@@ -137,7 +201,7 @@ void engine_sync_service_run_observed(EngineSyncService *s,
         s->tail = (s->tail + 1U) % SYNC_QUEUE_CAPACITY;
         --s->count;
         /* 取り出した再始動歯の直前にSTOP通知があっても無入力扱いにしない。 */
-        s->input_quiet = false;
+        clear_quiet(s);
         s->platform.leave(s->platform.context, key);
 
         if (event.generation != s->generation || s->loss_pending) continue;
@@ -161,6 +225,9 @@ SyncStatus engine_sync_service_get_status(EngineSyncService *s)
     SyncStatus status = {0};
     if (s == NULL || !s->initialized) return status;
     uint32_t key = s->platform.enter(s->platform.context);
+    if (s->rotation_valid_ticks) expire_rotation(s, s->platform.now(s->platform.context));
+    status.rotation = s->rotation;
+    status.rotation_epoch = s->rotation_epoch;
     status.core = s->core;
     status.dropped_events = s->dropped_events;
     status.recoveries = s->recoveries;

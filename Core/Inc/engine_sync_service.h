@@ -28,8 +28,16 @@ typedef enum {
 typedef void (*SyncObserver)(void *context, SyncEventKind kind, uint32_t tick,
                              const EngineSync *core);
 
+/* 設定変更用の独立監視。NEの同期・停止判定には使用しない。 */
+typedef enum {
+    SYNC_ROTATION_UNKNOWN, SYNC_ROTATION_STOPPED, SYNC_ROTATION_MOVING,
+    SYNC_ROTATION_FAULT, SYNC_ROTATION_EXPIRED, SYNC_ROTATION_DISABLED
+} SyncRotation;
+
 typedef struct {
     EngineSync core;
+    SyncRotation rotation;
+    uint32_t rotation_epoch; /* 停止報告の失効回数。飽和時は編集禁止。 */
     uint32_t dropped_events;
     uint32_t recoveries;
     uint32_t stops;
@@ -51,6 +59,8 @@ typedef struct {
     volatile uint32_t dropped_events, high_water;
     volatile bool loss_pending;
     uint32_t generation, recoveries, stops, sync_losses;
+    uint32_t rotation_valid_ticks, rotation_tick, rotation_epoch;
+    SyncRotation rotation;
     bool input_quiet; /* 空キューでの時刻確認後にのみ成立 */
     bool initialized;
 } EngineSyncService;
@@ -60,6 +70,15 @@ bool engine_sync_service_init(EngineSyncService *service, SyncConfig config,
                               SyncPlatform platform);
 bool engine_sync_service_init_checked(EngineSyncService *service, SyncConfig config,
                                       SyncPlatform platform, SyncChecks checks);
+/* 独立監視を必須にするホスト評価用。報告の有効期間はNE時計の1～INT32_MAX tick。 */
+bool engine_sync_service_init_monitored(EngineSyncService *service, SyncConfig config,
+                                        SyncPlatform platform, SyncChecks checks,
+                                        uint32_t valid_ticks);
+/* 最新の独立観測を取得した時だけ呼ぶ。保存済みの値を再送して期限を延長しない。
+ * 報告とNE入力を同じplatformの排他で保護する。状態不明・異常も必ず通知する。 */
+void engine_sync_service_report_rotation(EngineSyncService *service, SyncRotation state);
+/* 設定確定直前の再確認用。呼出し側がplatformの排他を保持すること。 */
+bool engine_sync_service_rotation_allows_locked(EngineSyncService *service, uint32_t epoch);
 /* Single producer ISR only; never call from a second/nested producer. */
 void engine_sync_service_push_isr(EngineSyncService *service, uint32_t tick,
                                   bool g1, bool g2);

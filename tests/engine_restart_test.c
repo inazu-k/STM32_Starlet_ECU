@@ -17,11 +17,11 @@ static const Profile profiles[] = {
 };
 static const EcuMapPermit all_checks = {true,true,true};
 
-static void prepare(Fixture *f, const Profile *p, unsigned rpm)
+static void prepare(Fixture *f, const Profile *p, unsigned rpm, bool monitor)
 {
     SyncChecks checks = {0};
     if (p->ratio) checks = (SyncChecks){.min_permille = 600, .max_permille = 1700};
-    init_timed(f, 0, 168, p->config, checks);
+    init_timed(f, 0, 168, p->config, checks, monitor ? 1000 : 0);
     for (unsigned n = 0; n <= LAST_GOOD; ++n)
         push(f, n, tooth_time(n, rpm) - (f->now - f->origin));
     run(f);
@@ -64,7 +64,7 @@ static void boundary(void)
 {
     for (int delta = -1; delta <= 1; ++delta) {
         Fixture f;
-        prepare(&f, &profiles[1], 500);
+        prepare(&f, &profiles[1], 500, false);
         uint32_t last = f.now;
         f.now += STOP - 1;
         run(&f);
@@ -100,11 +100,14 @@ static void boundary(void)
     }
 }
 
-static void trial(const Profile *p, unsigned rpm, unsigned missing, bool csv, bool diagnostics)
+typedef enum { TEST_ONLY, RESTART_CSV, DIAGNOSTICS_CSV, ROTATION_CSV } Report;
+
+static void trial(const Profile *p, unsigned rpm, unsigned missing, Report report)
 {
-    Fixture f, batch;
-    prepare(&f, p, rpm);
-    prepare(&batch, p, rpm);
+    Fixture f, batch, guarded;
+    prepare(&f, p, rpm, false);
+    prepare(&batch, p, rpm, false);
+    prepare(&guarded, p, rpm, true);
     InjectionSync *fuel = &f.sim.fuel.sync;
     uint32_t last = f.now, stops = f.service.stops, timeout = p->config.stop_timeout_ticks;
     unsigned first = LAST_GOOD + missing + 1;
@@ -114,7 +117,7 @@ static void trial(const Profile *p, unsigned rpm, unsigned missing, bool csv, bo
     bool expect_stop = span > p->config.max_period_ticks;
     unsigned wrong = 0, rejected = 0, restart = 0, relock = 0;
     uint32_t window = 0, requests = 0;
-    bool opened = false;
+    bool opened = false, moving = false, fault = false, false_stop = false;
     for (unsigned n = first; n <= END; ++n) {
         uint32_t tick = f.origin + tooth_time(n, rpm);
         uint32_t elapsed = tick - last;
@@ -127,6 +130,21 @@ static void trial(const Profile *p, unsigned rpm, unsigned missing, bool csv, bo
             run(&f);
             check_stop(&f);
             window = elapsed - timeout;
+            /* 物理回転は継続中。NEとは別の入力から同じ時刻に異なる報告を
+             * 与え、同一条件での編集開始を比較する。偽の停止報告も対照にする。 */
+            guarded.now = f.now;
+            run(&guarded);
+            check_stop(&guarded);
+            assert(!ecu_maps_begin(&guarded.maps, all_checks));
+            engine_sync_service_report_rotation(&guarded.service, SYNC_ROTATION_MOVING);
+            moving = ecu_maps_begin(&guarded.maps, all_checks);
+            assert(!moving);
+            engine_sync_service_report_rotation(&guarded.service, SYNC_ROTATION_FAULT);
+            fault = ecu_maps_begin(&guarded.maps, all_checks);
+            assert(!fault);
+            engine_sync_service_report_rotation(&guarded.service, SYNC_ROTATION_STOPPED);
+            false_stop = ecu_maps_begin(&guarded.maps, all_checks);
+            ecu_maps_abort(&guarded.maps);
             SyncStatus status = engine_sync_service_get_status(&f.service);
             assert(status.input_quiet == (rejected == 0));
             if (rejected) {
@@ -141,6 +159,9 @@ static void trial(const Profile *p, unsigned rpm, unsigned missing, bool csv, bo
             }
         }
         push(&batch, n, tick - batch.now);
+        push(&guarded, n, tick - guarded.now);
+        run(&guarded);
+        assert(!ecu_maps_begin(&guarded.maps, all_checks));
         push(&f, n, tick - f.now);
         if (poll_gap && opened) reject_edit(&f);
         run(&f);
@@ -196,20 +217,26 @@ static void trial(const Profile *p, unsigned rpm, unsigned missing, bool csv, bo
     SyncStopInfo queued = batch.service.core.last_stop;
     assert(info.evidence == queued.evidence && info.deadline_tick == queued.deadline_tick &&
            info.last_edge_tick == queued.last_edge_tick && info.rejected_edges == queued.rejected_edges);
-    assert(opened == (window && !rejected));
+    assert(opened == (window && !rejected) && false_stop == opened);
+    assert(guarded.service.stops == f.service.stops && guarded.count == f.count);
+    for (unsigned i = 0; i < f.count; ++i)
+        check(&guarded, i, f.log[i].tick, f.log[i].edge, f.log[i].index);
     if (restart) {
         assert(info.evidence == (rejected ? SYNC_STOP_REJECTED : SYNC_STOP_NO_EDGE));
         assert(info.deadline_tick == last + timeout && info.rejected_edges == rejected);
         assert(info.last_edge_tick == (rejected ? f.origin + tooth_time(restart - 1, rpm) : last));
     }
-    if (diagnostics) {
+    if (report == ROTATION_CSV)
+        printf("%s,%u,%u,%" PRIu32 ",%u,%u,%u,%u\n",
+               p->name, rpm, missing, window, opened, moving, fault, false_stop);
+    if (report == DIAGNOSTICS_CSV) {
         /* マップ準備中に発生した停止は除く。時刻は欠歯直前の有効NE基準。 */
         printf("%s,%u,%u,%s,%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%u\n",
                p->name, rpm, missing, !restart ? "no_stop" : rejected ? "rejected" : "no_edge",
                restart ? info.deadline_tick - last : 0, restart ? info.last_edge_tick - last : 0,
                restart ? info.rejected_edges : 0, window, opened);
     }
-    if (csv)
+    if (report == RESTART_CSV)
         printf("%s,%u,%u,%" PRIu32 ",%" PRIu32 ",%u,%u,%u,%" PRIu32 ",%u,%u,%u,%u\n",
                p->name, rpm, missing, p->config.max_period_ticks, timeout, rejected, wrong,
                restart != 0, window, restart, restart ? restart + 13 : 0, relock,
@@ -218,18 +245,22 @@ static void trial(const Profile *p, unsigned rpm, unsigned missing, bool csv, bo
 
 int main(int argc, char **argv)
 {
-    bool csv = argc == 2 && !strcmp(argv[1], "--csv");
-    bool diagnostics = argc == 2 && !strcmp(argv[1], "--diagnostics");
+    Report report = TEST_ONLY;
+    if (argc == 2 && !strcmp(argv[1], "--csv")) report = RESTART_CSV;
+    if (argc == 2 && !strcmp(argv[1], "--diagnostics")) report = DIAGNOSTICS_CSV;
+    if (argc == 2 && !strcmp(argv[1], "--rotation")) report = ROTATION_CSV;
     boundary();
-    if (diagnostics) puts("profile,rpm,missing,stop_evidence,deadline_us,last_edge_us,"
+    if (report == ROTATION_CSV)
+        puts("profile,rpm,missing,idle_gap_us,edit_baseline,edit_moving,edit_fault,edit_false_stop");
+    if (report == DIAGNOSTICS_CSV) puts("profile,rpm,missing,stop_evidence,deadline_us,last_edge_us,"
                           "rejected_at_stop,idle_gap_us,edit_started_with_external_permits");
-    if (csv) puts("profile,rpm,missing,max_period_us,stop_us,rejected_ne,wrong_locked_edges,"
+    if (report == RESTART_CSV) puts("profile,rpm,missing,max_period_us,stop_us,rejected_ne,wrong_locked_edges,"
                   "stop_during_rotation,idle_gap_us,restart_tooth,first_both_tooth,"
                   "relock_tooth,policy_required_at_end");
     for (size_t i = 0; i < sizeof profiles / sizeof *profiles; ++i)
         for (unsigned missing = 1; missing <= 3; ++missing)
             for (unsigned rpm = 250; rpm <= 1000; ++rpm)
-                trial(&profiles[i], rpm, missing, csv, diagnostics);
-    if (!csv && !diagnostics) puts("engine_restart: all checks passed");
+                trial(&profiles[i], rpm, missing, report);
+    if (report == TEST_ONLY) puts("engine_restart: all checks passed");
     return 0;
 }

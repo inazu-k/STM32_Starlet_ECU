@@ -30,6 +30,7 @@ typedef struct {
     uint8_t page[PAGE];
     uint32_t tick;
     unsigned interrupt_at;
+    void (*interrupt)(void *context);
     bool loss;
 } Fixture;
 
@@ -37,7 +38,8 @@ static uint32_t enter(void *context)
 {
     Fixture *f = context;
     if (f->interrupt_at && --f->interrupt_at == 0) {
-        if (f->loss) engine_sync_service_loss_isr(&f->sync);
+        if (f->interrupt) f->interrupt(context);
+        else if (f->loss) engine_sync_service_loss_isr(&f->sync);
         else engine_sync_service_push_isr(&f->sync, f->tick, false, false);
     }
     return 0;
@@ -52,15 +54,22 @@ static void identify(Fixture *f)
                             reply, sizeof reply) == strlen(profile.signature));
 }
 
-static void init(Fixture *f)
+static void init_with_monitor(Fixture *f, uint32_t valid_ticks)
 {
     *f = (Fixture){0};
-    assert(engine_sync_service_init(&f->sync, (SyncConfig){100, 2000, 3000},
-                                    (SyncPlatform){enter, leave, now, f}));
+    SyncConfig config = {100, 2000, 3000};
+    SyncPlatform platform = {enter, leave, now, f};
+    if (valid_ticks)
+        assert(engine_sync_service_init_monitored(&f->sync, config, platform, (SyncChecks){0},
+                                                  valid_ticks));
+    else
+        assert(engine_sync_service_init(&f->sync, config, platform));
     assert(ecu_maps_init(&f->store, &f->sync, profile.shapes, f->ram, 54));
     assert(ts_readout_init(&f->reader, &profile, f->page, PAGE));
     identify(f);
 }
+
+static inline void init(Fixture *f) { init_with_monitor(f, 0); }
 
 static void stop(Fixture *f)
 {
@@ -72,16 +81,19 @@ static void stop(Fixture *f)
     engine_sync_service_run(&f->sync);
 }
 
-static void load(Fixture *f)
+static void load_with_monitor(Fixture *f, uint32_t valid_ticks)
 {
-    init(f);
+    init_with_monitor(f, valid_ticks);
     stop(f);
+    if (valid_ticks) engine_sync_service_report_rotation(&f->sync, SYNC_ROTATION_STOPPED);
     assert(ecu_maps_begin(&f->store, ready.permit));
     assert(ecu_maps_stage(&f->store, ready.permit, ECU_MAP_VE, ve, 8));
     assert(ecu_maps_stage(&f->store, ready.permit, ECU_MAP_LAMBDA, lambda, 11));
     assert(ecu_maps_stage(&f->store, ready.permit, ECU_MAP_IGNITION, spark, 8));
     assert(ecu_maps_commit(&f->store, ready.permit));
 }
+
+static inline void load(Fixture *f) { load_with_monitor(f, 0); }
 
 static bool begin(Fixture *f, TsEditContext ctx)
 {
