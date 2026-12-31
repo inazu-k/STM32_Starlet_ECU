@@ -24,6 +24,10 @@ set(simulation_sources
     ../Core/Src/ecu_maps.c ../Core/Src/ecu_model.c)
 add_host_test(engine_simulation engine_simulation_tests engine_simulation_test.c ${simulation_sources})
 add_host_test(engine_timing engine_timing_tests engine_timing_test.c ${simulation_sources})
+foreach(name engine_range engine_noise engine_budget)
+    add_host_test(${name} ${name}_tests ${name}_test.c ${simulation_sources})
+    target_link_libraries(${name}_tests PRIVATE m)
+endforeach()
 add_host_test(ignition_plan ignition_plan_tests
     ignition_plan_test.c ../Core/Src/ignition_plan.c ../Core/Src/ecu_maps.c
     ../Core/Src/engine_sync.c ../Core/Src/engine_sync_service.c ../Core/Src/ecu_model.c)

@@ -22,8 +22,9 @@ typedef struct {
     InjectionSync sync;
     InjectionFuelConfig config;
     double remaining_deg[2]; /* 前の歯から各終了角までの進行角 */
-    /* グループ別累積件数。入力・校正・時刻範囲などの不成立はrejected。 */
-    struct { uint32_t reserved, late, overlap, rejected; } count[2];
+    /* グループ別累積件数。入力・校正・時刻範囲などの不成立はrejected。
+     * cycle_shortは要求幅だけで同じ組の1周期を超えた回数。見送り件数と重複する。 */
+    struct { uint32_t reserved, late, overlap, rejected, cycle_short; } count[2];
 } InjectionFuel;
 
 /* sync.timer_hzとconfigを指定し、残りはゼロ初期化。設定変更は停止中のみ。

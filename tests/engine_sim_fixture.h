@@ -128,19 +128,19 @@ static void push(Fixture *f, unsigned n, uint32_t dt)
     engine_sync_service_push_isr(&f->service, f->now, n % 24 == 0, n % 24 == 12);
 }
 
-static void teeth(Fixture *f, unsigned first, unsigned last)
+static inline void teeth(Fixture *f, unsigned first, unsigned last)
 {
     for (unsigned n = first; n <= last; ++n) push(f, n, AT_500);
     run(f);
 }
 
-static void check(const Fixture *f, unsigned i, uint32_t tick, EngineSimEdge edge, unsigned index)
+static inline void check(const Fixture *f, unsigned i, uint32_t tick, EngineSimEdge edge, unsigned index)
 {
     assert(i < f->count && f->log[i].tick == tick);
     assert(f->log[i].edge == edge && f->log[i].index == index);
 }
 
-static uint32_t drive_period(unsigned n)
+static inline uint32_t drive_period(unsigned n)
 {
     return n < 24 ? LOW : n < 31 ? AT_500 : n < 43 ? HIGH : n < 56 ? LOW : AT_500;
 }

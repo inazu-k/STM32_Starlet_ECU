@@ -72,7 +72,7 @@ static void record(InjectionFuel *f, unsigned g, InjectionReserve result)
     }
 }
 
-static void simultaneous(InjectionFuel *f, uint32_t tick)
+static void simultaneous(InjectionFuel *f, uint32_t tick, uint32_t period)
 {
     uint32_t width = pulse_width(f, tick, true);
     InjectionPlan next = f->sync.plan;
@@ -80,8 +80,10 @@ static void simultaneous(InjectionFuel *f, uint32_t tick)
     InjectionReserve result = injection_reserve(&next, 0, tick, width, width);
     if (result == INJ_RESERVED) result = injection_reserve(&next, 1, tick, width, width);
     if (result == INJ_RESERVED) f->sync.plan = next;
-    record(f, 0, result);
-    record(f, 1, result);
+    for (unsigned g = 0; g < 2; ++g) {
+        if (width > 12ULL * period) increment(&f->count[g].cycle_short);
+        record(f, g, result);
+    }
 }
 
 static void angled(InjectionFuel *f, uint32_t tick, const EngineSync *core)
@@ -115,6 +117,8 @@ static void angled(InjectionFuel *f, uint32_t tick, const EngineSync *core)
             width = pulse_width(f, tick, false);
             sampled = true;
         }
+        /* 初回の開始時刻超過と、720度すべて使っても不足する場合を区別する。 */
+        if (width > 24ULL * core->period_ticks) increment(&f->count[g].cycle_short);
         record(f, g, injection_reserve(&f->sync.plan, g, tick, delay, width));
     }
 }
@@ -141,7 +145,7 @@ void injection_fuel_event(void *context, SyncEventKind kind, uint32_t tick, cons
     if (f->sync.last_action == INJ_NEEDS_POLICY) injection_cancel_pending(p);
     /* 同時刻の停止・方式変更・異常を未開始予約より先に反映する。 */
     injection_fuel_advance(f, tick);
-    if (f->sync.last_action == INJ_BOTH_DUE) simultaneous(f, tick);
+    if (f->sync.last_action == INJ_BOTH_DUE) simultaneous(f, tick, core->period_ticks);
     else if (!f->sync.control.policy_required && f->sync.control.mode == INJ_ANGLED)
         angled(f, tick, core);
     injection_fuel_advance(f, tick);
