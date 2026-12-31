@@ -51,3 +51,18 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 ```
 
 `detect_leaks=0`はptrace下でLeakSanitizerが動作しない環境向け。AddressSanitizerの境界外アクセス検査と未定義動作の検査は有効のまま。これはリーク検査の実施を意味しない。
+
+<a id="ts-readout"></a>
+
+## TunerStudio用の識別・読出し（Q12）
+
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全10件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` を除く9件になる。
+
+```sh
+bash tools/check.sh
+ctest --test-dir build/check-host -R '^ts_(readout|ini)$' --output-on-failure
+```
+
+- [ts_readout_test.c](ts_readout_test.c) は起動直後、編集時、誤ったページ、短い要求、容量不足、寸法不一致、2バイトの長さとオフセット、両バイト順、切断、再識別を確認する。分割中にRAMを2回切り替えて同じ面を再利用し、旧値を読み終えてから新値を取得できることも検証する。
+- [ts_ini_test.py](ts_ini_test.py) は [ts_host.ini](ts_host.ini) の定義から要求を組み立て、ホスト試験実行ファイルの `--stdio` にバイナリで渡す。32バイトと7バイトの分割で同じ108バイトを読み、独立した各軸、単位、セル順、負の進角と端数を照合する。ホスト専用の試験データであり、実機に書き込まない。
+- ホスト例では `49 44` に対し `Starlet HOST RO 1`、続く `4D 31 00 00 00 04` に対し `42 C8 00 00`（VEの先頭回転数100 rpm）が返る。実アプリでの.ini受理、シリアル接続、実時間動作は別途検証する。

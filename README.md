@@ -23,6 +23,8 @@
 
 同期コア・ベンチ用GPIO取得に加え、TDC校正角、回転数換算、テーブル補間、燃料分配、論理噴射予約を実装しています。ADCはセンサ別の生値と取得成否を公開し、PC10/PB7の試作用トグルは無効化しました。追加した計算・予約モジュールは実出力に未接続です。点火・ISCV・設定通信・Flash保存や物理量校正は未確定仕様の回答待ちで、実機用ファームウェアの完成を意味しません。
 
+TunerStudio用の識別応答・確定3表の分割読出しは[ホスト試験専用定義](tests/README.md#ts-readout)で検証できます。実機のUARTには未接続で、書込み・保存は行いません。
+
 - [実装状況とAPIの利用契約](Docs_design/IMPLEMENTATION_STATUS.md)
 - [仕様追加確認リスト](Docs_design/IMPLEMENTATION_CONFIRMATIONS.md)
 
