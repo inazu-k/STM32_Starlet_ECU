@@ -30,6 +30,15 @@ ctest --test-dir build/sync-host --output-on-failure
 
 開始時刻超過・旧パルスとの重複・低回転復帰・停止と同時の開始・再始動、入力無効・未校正・同期喪失・キュー欠落、停止中の確定表切替も確認する。値はすべてホスト試験専用。
 
+## 点火時期・ドウェル・仮想予約の統合試験
+
+`ctest --test-dir build/sync-host -R "^ignition_plan$" --output-on-failure` で単独実行できる。
+[ignition_plan_test.c](ignition_plan_test.c)では、模擬NE/Gと1 MHzの時計を使う。500 rpm、MAP 60 kPa、電池電圧12 Vの試験値では、補間結果は15度BTDC、3 msとなる。TDCオフセット0度で同期した場合、52 ms後に通電を開始し、55 ms後に点火、その後は60 ms間隔になる。値は実車の校正値に使用しない。
+
+- 720通りのTDCオフセットで、開始が間に合わない場合の診断、または4回分の予定時刻とTDC位置を照合する。負のBTDC、時計の周回、64件一括処理と個別処理、500から625 rpmへの加速も確認する。
+- 確定表と編集中の表、定数ドウェル、最大通電時間、最小非通電時間、高回転時の時間不足、無効入力と数値範囲を検証する。
+- 停止と開始・点火が同時の場合、未開始と通電中で扱いを分ける。再始動歯、G位置異常、取得欠落で古い予約が再生されないことを確認する。
+
 ## 3表の設定管理
 
 `ctest --test-dir build/sync-host -R "^ecu_maps$" --output-on-failure` で単独実行できる。
@@ -63,7 +72,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全15件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く13件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全16件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く14件になる。
 
 ```sh
 bash tools/check.sh

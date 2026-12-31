@@ -11,6 +11,8 @@ root = Path(__file__).resolve().parents[1]
 cases = {
     'engine_sync': ['tests/engine_sync_test.c', 'Core/Src/engine_sync.c'],
     'engine_sync_service': ['tests/engine_sync_service_test.c', 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
+    'ignition_plan': ['tests/ignition_plan_test.c', 'Core/Src/ignition_plan.c', 'Core/Src/ecu_maps.c',
+                      'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c', 'Core/Src/ecu_model.c'],
     'injection_fuel': ['tests/injection_fuel_test.c', 'Core/Src/injection_fuel.c', 'Core/Src/ecu_maps.c',
                        'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c',
                        'Core/Src/injection_sync.c', 'Core/Src/injection_plan.c', 'Core/Src/ecu_model.c'],
