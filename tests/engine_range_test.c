@@ -42,8 +42,9 @@ static void print_errors(const Errors *e, unsigned goals)
 static void trial(unsigned rpm, unsigned after, unsigned jitter, uint32_t seed,
                   EngineSimTiming method, bool short_pulses, Stats *stats)
 {
-    Fixture f;
+    Fixture f, checked;
     setup(&f, method, short_pulses);
+    setup_checked(&checked, method, short_pulses, RATIO_REFERENCE);
     double truth[LAST + 1];
     uint32_t captured[LAST + 1];
     double time = 0;
@@ -64,6 +65,17 @@ static void trial(unsigned rpm, unsigned after, unsigned jitter, uint32_t seed,
         unsigned first = f.count;
         push(&f, n, captured[n] - (f.now - f.origin));
         run(&f);
+        /* 追加検査で正常歯を棄却せず、仮想出力の種類・時刻・順序を変えない。 */
+        checked.now = f.now;
+        push_sample(&checked, n, false, n % 24 == 0, n % 24 == 12);
+        run(&checked);
+        assert(checked.service.core.state == f.service.core.state &&
+               checked.service.core.tooth == f.service.core.tooth &&
+               checked.service.core.period_ticks == f.service.core.period_ticks &&
+               checked.service.core.fault == f.service.core.fault);
+        assert(checked.count == f.count);
+        for (unsigned i = first; i < f.count; ++i)
+            check(&checked, i, f.log[i].tick, f.log[i].edge, f.log[i].index);
         if (n >= LOCK) {
             assert(f.service.core.state == SYNC_LOCKED);
             if (f.service.core.tooth != n % 24) ++stats->phase_errors;

@@ -104,6 +104,7 @@ CSVの `elapsed_us` は試験開始からの経過時間。`error_deg` は実行
 ctest --test-dir build/sync-host -R "^engine_(range|noise|budget)$" --output-on-failure
 ./build/sync-host/engine_range_tests --csv > build/sync-host/range.csv
 ./build/sync-host/engine_noise_tests --csv > build/sync-host/noise.csv
+./build/sync-host/engine_noise_tests --compare > build/sync-host/sync-checks.csv
 ./build/sync-host/engine_budget_tests --csv > build/sync-host/budget.csv
 ```
 
@@ -125,6 +126,23 @@ ctest --test-dir build/sync-host -R "^engine_(range|noise|budget)$" --output-on-
 - `short_ne` は25番目の歯から100 µs後、`extra_ne` は25・26番目の中間に余分なNEを挿入。`missing_ne` は26番目を除去。`extra_then_missing` は中間に挿入後、28番目を除去する。
 - G2の欠落、G1/G2の同時Hi、G2の重複は単発で挿入する。`swapped_g` は始動時からG1/G2を交換し、`shifted_g` は両マーカを1歯遅らせる。
 - `latency_us` は異常を入れた時刻から初回同期喪失または停止期限までの時間。未検出は空欄。`wrong_locked_edges` は同期成立中に実位置と異なった入力件数。`*_while_wrong` はその間の仮想噴射開始と点火の件数。未検出69試行の内訳はG交換27、Gずれ27、余分なNEと欠落の組合せ15。試験条件を選んでいるので実車の発生率は推定できない。
+
+<a id="sync-checks"></a>
+### NE周期比と独立位相の比較
+
+`--compare` は同じ243試行を3設定で実行する。周期比は直前3周期の中央値の60～170%を許容する試験値。独立基準は故障注入前の歯番号が5（0始まり、24歯ごと）でHighとなる模擬信号。ボードでは両検査とも無効。
+
+| checks | 未検出試行 | 同期中に位置を誤った試行 | 誤位置中の仮想噴射開始 | 誤位置中の仮想点火 |
+|---|---:|---:|---:|---:|
+| baseline（既定） | 69 | 114 | 283 | 476 |
+| ratio（周期比） | 54 | 54 | 240 | 405 |
+| ratio_reference（周期比＋独立基準） | 0 | 0 | 0 | 0 |
+
+- `loss_reason` は最初の検出理由。同期成立前の基準不一致も含む。始動時からのG交換・ずれの `latency_us` は試験時計の原点から測る。`stops` は試験中の停止通知数で、マップ準備中の停止を除く。
+- 1,500 rpmの余分なNEは従来31,667 µs後に検出し、周期比では挿入時に検出。欠歯は33,333 µsから3,333 µs（次のNE）に短縮した。300 rpmの欠歯は次のNEより先に停止期限が来る。
+- 500 rpmの欠歯では20 msの倍周期を棄却し、次の歯で最終有効NEから30 ms経過して停止通知が出る。試験波形では回転が継続している。停止判定と異常時の再開条件には実測による検討が必要。
+- 正常入力1,806試行で既定と両検査有効時を各歯で比較し、同期状態・歯番号・周期・異常理由と全仮想イベントの時刻・種類・対象が一致した。想定を超える加減速や始動時の周期変動は未評価。
+- [境界試験](engine_sync_checks_test.c)は上下限、時計周回、大きな積、基準位置24通り、G1/G2始まり、キュー処理、基準異常、取得欠落を検査する。基準歯以外で1歯が早まり周期が65%→135%と戻る場合、両検査を通過する。表の未検出0件は選んだ9異常に限る。
 
 ### 時間不足と境界
 
@@ -167,7 +185,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全21件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く19件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全22件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く20件になる。
 
 ```sh
 bash tools/check.sh

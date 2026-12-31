@@ -17,6 +17,8 @@ add_host_test(engine_sync engine_sync_tests
     engine_sync_test.c ../Core/Src/engine_sync.c)
 add_host_test(engine_sync_service engine_sync_service_tests
     engine_sync_service_test.c ../Core/Src/engine_sync.c ../Core/Src/engine_sync_service.c)
+add_host_test(engine_sync_checks engine_sync_checks_tests
+    engine_sync_checks_test.c ../Core/Src/engine_sync.c ../Core/Src/engine_sync_service.c)
 set(simulation_sources
     ../Core/Src/engine_simulation.c ../Core/Src/ignition_plan.c
     ../Core/Src/injection_fuel.c ../Core/Src/injection_sync.c ../Core/Src/injection_plan.c

@@ -15,10 +15,11 @@ typedef struct {
 typedef struct {
     uint32_t tick;
     uint32_t generation;
-    SyncMarker marker;
+    uint8_t marker;    /* SyncMarker */
+    uint8_t reference; /* SyncReference */
 } SyncInputEvent;
 
-/* mainで1件ずつ通知。FIRSTは正常な初回歯のみ。NEには周期・G異常も含む。
+/* mainで1件ずつ通知。FIRSTは正常な初回歯のみ。NEには周期・G・基準異常も含む。
  * tickは歯の取得時刻、停止期限、または欠落の復旧処理時刻。
  * coreは通知中のみ参照可。コールバックからサービスを再実行しない。 */
 typedef enum {
@@ -53,9 +54,14 @@ typedef struct {
 /* Init with producer IRQ disabled. Hooks must exclude producer and restore mask. */
 bool engine_sync_service_init(EngineSyncService *service, SyncConfig config,
                               SyncPlatform platform);
+bool engine_sync_service_init_checked(EngineSyncService *service, SyncConfig config,
+                                      SyncPlatform platform, SyncChecks checks);
 /* Single producer ISR only; never call from a second/nested producer. */
 void engine_sync_service_push_isr(EngineSyncService *service, uint32_t tick,
                                   bool g1, bool g2);
+/* NEと同時に取得した基準をGと同じキュー要素に保存する。 */
+void engine_sync_service_push_reference_isr(EngineSyncService *service, uint32_t tick,
+                                            bool g1, bool g2, SyncReference reference);
 void engine_sync_service_loss_isr(EngineSyncService *service);
 /* Main only, bounded to at most one queue capacity of events per invocation. */
 void engine_sync_service_run(EngineSyncService *service);

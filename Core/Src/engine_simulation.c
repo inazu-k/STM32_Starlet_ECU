@@ -1,5 +1,6 @@
 #include "engine_simulation.h"
 #include "sync_replay.h"
+#include "period_median.h"
 
 /* 同じ歯で両計画が要求した場合も取得は1回。時計周回後に値を持ち越さない。 */
 static EcuFuelInput sample(void *context, uint32_t tick)
@@ -122,9 +123,7 @@ static uint32_t prediction_period(EngineSimulation *s, SyncEventKind kind, const
     s->periods[0] = b;
     s->periods[1] = current;
     if (!a || !b) return current;
-    uint32_t low = a < b ? a : b;
-    uint32_t high = a < b ? b : a;
-    return current < low ? low : current > high ? high : current;
+    return period_median(a, b, current);
 }
 
 static void observe(void *context, SyncEventKind kind, uint32_t tick, const EngineSync *core)

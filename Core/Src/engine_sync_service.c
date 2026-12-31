@@ -41,12 +41,18 @@ static bool recover(EngineSyncService *s)
 bool engine_sync_service_init(EngineSyncService *s, SyncConfig config,
                               SyncPlatform platform)
 {
+    return engine_sync_service_init_checked(s, config, platform, (SyncChecks){0});
+}
+
+bool engine_sync_service_init_checked(EngineSyncService *s, SyncConfig config,
+                                      SyncPlatform platform, SyncChecks checks)
+{
     if (s == NULL) return false;
     *s = (EngineSyncService){0};
     s->platform = platform;
     if (platform.enter == NULL || platform.leave == NULL || platform.now == NULL)
         return false;
-    s->initialized = engine_sync_init(&s->core, config);
+    s->initialized = engine_sync_init_checked(&s->core, config, checks);
     return s->initialized;
 }
 
@@ -60,6 +66,12 @@ void engine_sync_service_loss_isr(EngineSyncService *s)
 void engine_sync_service_push_isr(EngineSyncService *s, uint32_t tick,
                                   bool g1, bool g2)
 {
+    engine_sync_service_push_reference_isr(s, tick, g1, g2, SYNC_REF_UNKNOWN);
+}
+
+void engine_sync_service_push_reference_isr(EngineSyncService *s, uint32_t tick,
+                                            bool g1, bool g2, SyncReference reference)
+{
     if (s == NULL || !s->initialized) return;
     if (s->loss_pending || s->count == SYNC_QUEUE_CAPACITY) {
         engine_sync_service_loss_isr(s);
@@ -67,7 +79,8 @@ void engine_sync_service_push_isr(EngineSyncService *s, uint32_t tick,
     }
     SyncMarker marker = g1 ? (g2 ? SYNC_G_INVALID : SYNC_G1) :
                             (g2 ? SYNC_G2 : SYNC_G_NONE);
-    s->queue[s->head] = (SyncInputEvent){tick, s->generation, marker};
+    if (reference != SYNC_REF_LOW && reference != SYNC_REF_HIGH) reference = SYNC_REF_UNKNOWN;
+    s->queue[s->head] = (SyncInputEvent){tick, s->generation, marker, reference};
     s->head = (s->head + 1U) % SYNC_QUEUE_CAPACITY;
     ++s->count;
     if (s->count > s->high_water) s->high_water = s->count;
@@ -116,10 +129,11 @@ void engine_sync_service_run_observed(EngineSyncService *s,
         if (s->loss_pending) continue;
         SyncState before = s->core.state;
         bool had_ne = s->core.have_ne;
-        engine_sync_tooth(&s->core, event.tick, event.marker);
+        bool valid = engine_sync_tooth_with_reference(&s->core, event.tick,
+                                                      event.marker, event.reference);
         account(s, before, had_ne);
         if (observer && !s->loss_pending) {
-            SyncEventKind kind = !had_ne && event.marker != SYNC_G_INVALID
+            SyncEventKind kind = !had_ne && valid
                                ? SYNC_EVENT_FIRST : SYNC_EVENT_NE;
             observer(context, kind, event.tick, &s->core);
         }

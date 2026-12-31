@@ -22,6 +22,9 @@ static const char *reason_name(SyncFault fault)
     case SYNC_BAD_PERIOD: return "period";
     case SYNC_BAD_MARKER: return "marker";
     case SYNC_MISSING_MARKER: return "missing_marker";
+    case SYNC_PERIOD_SHORT: return "short_ratio";
+    case SYNC_PERIOD_LONG: return "long_ratio";
+    case SYNC_REFERENCE_MISMATCH: return "phase_reference";
     case SYNC_TIMEOUT: return "timeout";
     default: assert(false); return "unexpected";
     }
@@ -35,13 +38,14 @@ static void step(Fixture *f, Observation *o, uint32_t elapsed, unsigned tooth,
     unsigned first = f->count;
     uint32_t last = f->service.core.last_tick;
     f->now = f->origin + elapsed;
-    engine_sync_service_push_isr(&f->service, f->now, both || marker == 0, both || marker == 12);
+    push_sample(f, tooth, extra, both || marker == 0, both || marker == 12);
     run(f);
     const EngineSync *core = &f->service.core;
     bool locked = core->state == SYNC_LOCKED;
     bool wrong = locked && (extra || core->tooth != tooth % 24);
     if (wrong) ++o->wrong_teeth;
-    if (o->locked && !locked && !o->detected) {
+    /* 位相不一致による同期成立前の棄却も、理由を確認して記録する。 */
+    if (!o->detected && !locked && (o->locked || core->fault == SYNC_REFERENCE_MISMATCH)) {
         o->detected = true;
         /* 長い空白では次の歯より先に停止期限が来る。 */
         bool stopped = (uint32_t)(f->now - last) >= STOP;
@@ -62,11 +66,13 @@ static void step(Fixture *f, Observation *o, uint32_t elapsed, unsigned tooth,
     o->wrong = wrong;
 }
 
-static void inject(unsigned rpm, EngineSimTiming method, Fault fault, bool csv)
+static void inject(unsigned rpm, EngineSimTiming method, Fault fault, Validation mode,
+                   bool csv, bool compare)
 {
     Fixture f;
     /* 高回転での時間不足と混同しないよう短い試験パルスで同期を評価する。 */
-    setup(&f, method, true);
+    setup_checked(&f, method, true, mode);
+    uint32_t initial_stops = f.service.stops;
     Observation o = {0};
     uint32_t onset = 0;
     for (unsigned n = 0; n <= 72; ++n) {
@@ -96,10 +102,23 @@ static void inject(unsigned rpm, EngineSimTiming method, Fault fault, bool csv)
         if (n == 24 && fault < SWAP) assert(o.locked && !o.wrong);
     }
 
-    if (fault == SWAP || fault == SHIFT) {
+    if (mode != BASELINE) {
+        if (fault < SWAP || mode == RATIO_REFERENCE)
+            assert(o.detected && !o.wrong_teeth && !o.starts && !o.sparks);
+        if (fault == INSERT || fault == COMPENSATED) {
+            assert(o.detected_at == onset);
+            assert(o.reason == (rpm > 5000 ? SYNC_BAD_PERIOD : SYNC_PERIOD_SHORT));
+        }
+        if (fault == DROP && rpm >= 500)
+            assert(o.reason == SYNC_PERIOD_LONG && o.detected_at == tooth_time(27, rpm));
+    }
+    if ((fault == SWAP || fault == SHIFT) && mode == RATIO_REFERENCE) {
+        assert(!o.locked && o.reason == SYNC_REFERENCE_MISMATCH);
+        assert(o.detected_at == tooth_time(INDEX_TOOTH, rpm));
+    } else if (fault == SWAP || fault == SHIFT) {
         assert(!o.detected && o.locked && o.wrong && o.wrong_teeth && o.sparks);
         assert(f.service.core.tooth == (fault == SWAP ? 12 : 23));
-    } else if (fault == COMPENSATED && rpm >= 500 && rpm <= 5000) {
+    } else if (mode == BASELINE && fault == COMPENSATED && rpm >= 500 && rpm <= 5000) {
         /* 許容周期内で歯数が次のGまでに戻ると、一時的な位置ずれは検出されない。 */
         assert(!o.detected && o.wrong_teeth == 3 && o.locked && !o.wrong);
         if (rpm == 1500 && method == SIM_MEDIAN3) assert(o.starts == 1 && o.sparks == 1);
@@ -110,25 +129,39 @@ static void inject(unsigned rpm, EngineSimTiming method, Fault fault, bool csv)
         if (fault == NO_G2) assert(o.reason == SYNC_MISSING_MARKER);
         if (fault == BOTH_G || fault == DOUBLE_G2) assert(o.reason == SYNC_BAD_MARKER);
         if (fault == DROP && rpm == 300) assert(o.reason == SYNC_TIMEOUT);
-        if (fault == INSERT && rpm <= 5000)
+        if (mode == BASELINE && fault == INSERT && rpm <= 5000)
             assert(o.reason == SYNC_MISSING_MARKER && o.detected_at == tooth_time(35, rpm));
-        if (fault == DROP && rpm >= 500)
+        if (mode == BASELINE && fault == DROP && rpm >= 500)
             assert(o.reason == SYNC_BAD_MARKER && o.detected_at == tooth_time(36, rpm));
     }
-    if (!csv) return;
+    /* 500 rpmで1歯欠落すると、倍周期の棄却後に次の歯で停止期限に達する。 */
+    uint32_t stops = f.service.stops - initial_stops;
+    if (fault == DROP && rpm == 500) assert(stops == (mode == BASELINE ? 0U : 1U));
+    if (!csv && !compare) return;
     printf("%u,%s,%s,%s,", rpm, method_name(method), cases[fault], reason_name(o.reason));
     if (o.detected) printf("%" PRIu32, o.detected_at - onset);
-    printf(",%u,%u,%u,%u\n", o.wrong_teeth, o.starts, o.sparks, o.wrong ? 1U : 0U);
+    printf(",%u,%u,%u,%u", o.wrong_teeth, o.starts, o.sparks, o.wrong ? 1U : 0U);
+    if (compare) printf(",%" PRIu32, stops);
+    putchar('\n');
 }
 
 int main(int argc, char **argv)
 {
+    bool compare = argc == 2 && !strcmp(argv[1], "--compare");
     bool csv = argc == 2 && !strcmp(argv[1], "--csv");
-    if (csv) puts("rpm,method,input,loss_reason,latency_us,wrong_locked_edges,inj_starts_while_wrong,"
-                  "sparks_while_wrong,wrong_at_end");
-    for (size_t i = 0; i < SPEED_COUNT; ++i)
-        for (EngineSimTiming m = SIM_FIXED; m <= SIM_MEDIAN3; ++m)
-            for (Fault fault = SPIKE; fault < FAULTS; ++fault) inject(speeds[i], m, fault, csv);
-    if (!csv) puts("engine_noise: all checks passed");
+    const char *names[] = {"baseline", "ratio", "ratio_reference"};
+    if (compare) printf("checks,");
+    if (csv || compare)
+        printf("rpm,method,input,loss_reason,latency_us,wrong_locked_edges,inj_starts_while_wrong,"
+               "sparks_while_wrong,wrong_at_end%s\n", compare ? ",stops" : "");
+    for (Validation mode = BASELINE; mode <= RATIO_REFERENCE; ++mode) {
+        for (size_t i = 0; i < SPEED_COUNT; ++i)
+            for (EngineSimTiming m = SIM_FIXED; m <= SIM_MEDIAN3; ++m)
+                for (Fault fault = SPIKE; fault < FAULTS; ++fault) {
+                    if (compare) printf("%s,", names[mode]);
+                    inject(speeds[i], m, fault, mode, csv && mode == BASELINE, compare);
+                }
+    }
+    if (!csv && !compare) puts("engine_noise: all checks passed");
     return 0;
 }

@@ -15,6 +15,7 @@ simulation_sources = [
 ]
 cases = {
     'engine_sync': ['tests/engine_sync_test.c', 'Core/Src/engine_sync.c'],
+    'engine_sync_checks': ['tests/engine_sync_checks_test.c', 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
     'engine_sync_service': ['tests/engine_sync_service_test.c', 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
     'engine_simulation': ['tests/engine_simulation_test.c', *simulation_sources],
     'engine_timing': ['tests/engine_timing_test.c', *simulation_sources],

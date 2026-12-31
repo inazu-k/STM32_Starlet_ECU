@@ -1,4 +1,5 @@
 #include "engine_sync.h"
+#include "period_median.h"
 #include <stddef.h>
 
 static void invalidate(EngineSync *sync, SyncFault fault)
@@ -9,14 +10,24 @@ static void invalidate(EngineSync *sync, SyncFault fault)
     sync->teeth_since_marker = 0;
     sync->confirmations = 0;
     sync->period_ticks = 0;
+    sync->previous[0] = sync->previous[1] = 0;
 }
 
 bool engine_sync_init(EngineSync *sync, SyncConfig config)
 {
+    return engine_sync_init_checked(sync, config, (SyncChecks){0});
+}
+
+bool engine_sync_init_checked(EngineSync *sync, SyncConfig config, SyncChecks checks)
+{
     if (sync == NULL) return false;
     *sync = (EngineSync){0};
     sync->config = config;
-    sync->configured = config.min_period_ticks > 0 &&
+    sync->checks = checks;
+    bool ratio_ok = (!checks.min_permille && !checks.max_permille) ||
+        (checks.min_permille && checks.min_permille < 1000 && checks.max_permille > 1000);
+    sync->configured = ratio_ok && (!checks.require_reference || checks.reference_tooth < 24) &&
+        config.min_period_ticks > 0 &&
         config.min_period_ticks <= config.max_period_ticks &&
         config.max_period_ticks < config.stop_timeout_ticks &&
         config.stop_timeout_ticks < UINT32_C(0x80000000);
@@ -26,13 +37,36 @@ bool engine_sync_init(EngineSync *sync, SyncConfig config)
 
 void engine_sync_tooth(EngineSync *sync, uint32_t tick, SyncMarker marker)
 {
-    if (sync == NULL || !sync->configured) return;
+    (void)engine_sync_tooth_with_reference(sync, tick, marker, SYNC_REF_UNKNOWN);
+}
+
+static SyncFault check_period(const EngineSync *sync, uint32_t period)
+{
+    if (period < sync->config.min_period_ticks || period > sync->config.max_period_ticks)
+        return SYNC_BAD_PERIOD;
+    if (!sync->checks.min_permille || !sync->previous[0]) return SYNC_OK;
+    /* 今回の入力は中央値に含めない。境界は有効、除算による丸めなし。 */
+    uint64_t median = period_median(sync->previous[0], sync->previous[1], sync->period_ticks);
+    uint64_t scaled = UINT64_C(1000) * period;
+    if (scaled < median * sync->checks.min_permille) return SYNC_PERIOD_SHORT;
+    if (scaled > median * sync->checks.max_permille) return SYNC_PERIOD_LONG;
+    return SYNC_OK;
+}
+
+bool engine_sync_tooth_with_reference(EngineSync *sync, uint32_t tick,
+                                      SyncMarker marker, SyncReference reference)
+{
+    if (sync == NULL || !sync->configured) return false;
     if (sync->have_ne) {
         uint32_t period = tick - sync->last_tick;
-        if (period < sync->config.min_period_ticks ||
-            period > sync->config.max_period_ticks) {
-            invalidate(sync, SYNC_BAD_PERIOD);
-            return; /* Never reuse a faulty event as a new phase anchor. */
+        SyncFault fault = check_period(sync, period);
+        if (fault != SYNC_OK) {
+            invalidate(sync, fault);
+            return false; /* 棄却したNEを時刻・位相の基準にしない。 */
+        }
+        if (sync->checks.min_permille) {
+            sync->previous[0] = sync->previous[1];
+            sync->previous[1] = sync->period_ticks;
         }
         sync->period_ticks = period;
     }
@@ -40,26 +74,34 @@ void engine_sync_tooth(EngineSync *sync, uint32_t tick, SyncMarker marker)
     sync->have_ne = true;
     if (marker != SYNC_G_NONE && marker != SYNC_G1 && marker != SYNC_G2) {
         invalidate(sync, SYNC_BAD_MARKER);
-        return;
+        return false;
+    }
+    if (sync->checks.require_reference && reference != SYNC_REF_LOW && reference != SYNC_REF_HIGH) {
+        invalidate(sync, SYNC_REFERENCE_UNAVAILABLE);
+        return false;
     }
 
-    if (sync->state == SYNC_SEARCH) {
-        if (marker == SYNC_G_NONE) return;
-        sync->tooth = marker == SYNC_G1 ? 0 : 12;
-        sync->teeth_since_marker = 0;
-        sync->confirmations = 0;
+    bool anchor = sync->state == SYNC_SEARCH;
+    if (anchor && marker == SYNC_G_NONE) return true;
+    uint8_t tooth = anchor ? (marker == SYNC_G1 ? 0 : 12) : (sync->tooth + 1) % 24;
+    /* 最初のGから同期成立までの全24歯と、成立後の各歯で照合する。 */
+    if (sync->checks.require_reference &&
+        (reference == SYNC_REF_HIGH) != (tooth == sync->checks.reference_tooth)) {
+        invalidate(sync, SYNC_REFERENCE_MISMATCH);
+        return false;
+    }
+    sync->tooth = tooth;
+    if (anchor) {
         sync->state = SYNC_CANDIDATE;
-        return;
+        return true;
     }
-
-    sync->tooth = (uint8_t)((sync->tooth + 1) % 24);
     ++sync->teeth_since_marker;
     if (sync->teeth_since_marker == 12) {
         SyncMarker expected = sync->tooth == 0 ? SYNC_G1 : SYNC_G2;
         if (marker != expected) {
             invalidate(sync, marker == SYNC_G_NONE ?
                        SYNC_MISSING_MARKER : SYNC_BAD_MARKER);
-            return;
+            return false;
         }
         sync->teeth_since_marker = 0;
         if (sync->confirmations < 2) ++sync->confirmations;
@@ -69,7 +111,9 @@ void engine_sync_tooth(EngineSync *sync, uint32_t tick, SyncMarker marker)
         }
     } else if (marker != SYNC_G_NONE) {
         invalidate(sync, SYNC_BAD_MARKER);
+        return false;
     }
+    return true;
 }
 
 void engine_sync_poll(EngineSync *sync, uint32_t now)

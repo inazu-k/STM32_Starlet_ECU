@@ -18,15 +18,38 @@ static inline const char *method_name(EngineSimTiming method)
     return names[method];
 }
 
-static inline void setup(Fixture *f, EngineSimTiming method, bool short_pulses)
+/* 模擬入力のみ。基準はGやデコーダと独立に、入力生成前の物理歯番号から作る。 */
+typedef enum { BASELINE, RATIO, RATIO_REFERENCE } Validation;
+enum { INDEX_TOOTH = 5 };
+
+static inline void push_sample(Fixture *f, unsigned n, bool extra, bool g1, bool g2)
+{
+    if (f->service.core.checks.require_reference) {
+        SyncReference ref = !extra && n % 24 == INDEX_TOOTH ? SYNC_REF_HIGH : SYNC_REF_LOW;
+        engine_sync_service_push_reference_isr(&f->service, f->now, g1, g2, ref);
+    } else {
+        engine_sync_service_push_isr(&f->service, f->now, g1, g2);
+    }
+}
+
+static inline void setup_checked(Fixture *f, EngineSimTiming method, bool short_pulses,
+                                 Validation validation)
 {
     static const float dwell[] = {1.5f};
-    init(f, 0, 168);
+    SyncChecks checks = {0};
+    if (validation != BASELINE)
+        checks = (SyncChecks){600, 1700, validation == RATIO_REFERENCE, INDEX_TOOTH};
+    init_checked(f, 0, 168, checks);
     f->sim.timing = method;
     if (short_pulses) {
         f->input.air_mass_at_100_ve = 10; /* 角度指定時は2 ms */
         f->sim.ignition.config.dwell_ms.values = dwell;
     }
+}
+
+static inline void setup(Fixture *f, EngineSimTiming method, bool short_pulses)
+{
+    setup_checked(f, method, short_pulses, BASELINE);
 }
 
 static inline const char *issue_name(IgnitionIssue issue)
