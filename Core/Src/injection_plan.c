@@ -61,13 +61,20 @@ InjectionReserve injection_reserve(InjectionPlan *p, unsigned g, uint32_t now,
     return INJ_RESERVED;
 }
 
-bool injection_end_delay(float current, float end_a, unsigned g, uint32_t period, uint32_t *delay)
+double injection_end_distance(float current, float end_a, unsigned g)
 {
-    if (!delay || g>=2 || !period || !isfinite(current) || current<0 || current>=720 ||
-        !isfinite(end_a) || end_a<0 || end_a>=720) return false;
+    if (g>=2 || !isfinite(current) || current<0 || current>=720 ||
+        !isfinite(end_a) || end_a<0 || end_a>=720) return 0;
     double delta=(double)end_a+360.0*g-current;
     if (delta<=0) delta+=720;
     if (delta>720) delta-=720;
+    return delta;
+}
+
+bool injection_end_delay(float current, float end_a, unsigned g, uint32_t period, uint32_t *delay)
+{
+    if (!delay || !period) return false;
+    double delta=injection_end_distance(current,end_a,g);
     double ticks=delta*period/30.0;
     if (ticks<1 || ticks>=HALF) return false;
     *delay=(uint32_t)ticks;

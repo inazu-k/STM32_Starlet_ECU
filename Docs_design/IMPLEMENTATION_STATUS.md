@@ -1,10 +1,12 @@
 # 確定仕様の実装状況
 
-開発基点は develop `0b6f267`。Q12の二重保存・起動時復旧モデルを追記。未決事項の回答先は[実装確認票](IMPLEMENTATION_CONFIRMATIONS.md)、機能要求は[要求仕様書](ECU_Requirements_Specification.md)を参照。
+開発基点は develop `0b6f267`。噴射のホスト統合試験を追記。未決事項の回答先は[実装確認票](IMPLEMENTATION_CONFIRMATIONS.md)、機能要求は[要求仕様書](ECU_Requirements_Specification.md)を参照。
 
 ## 次の実装と残件
 
 ### 直近の実装
+
+[燃料計算と噴射予約](../Core/Src/injection_fuel.c)を模擬時計で接続した。[統合試験](../tests/injection_fuel_test.c)では、模擬NE/G・センサ値と確定済みマップから、全数同時・角度指定の開始と終了までを照合した。入力・校正の契約と仮想期限の扱いは[ソフト設計5.5](ECU_Software_Design.md#55-模擬時計による噴射開始終了の再生)を参照。実センサ換算、実時間での角度誤差、出力制約と異常処置は引き続き要確認。
 
 [二重保存と起動時復旧](../Core/Src/ts_burn.c)を編集処理に追加した。論理保存先に旧世代を残し、CRC・内容・停止条件を確認してから新世代を確定する。実機の割込み中の挙動や物理的な電源断は未検証。Flashの領域・寿命、始動防止と消去中の入力監視、確定単位と電源断時の保証はQ12で確認する。
 
@@ -39,7 +41,7 @@
 | 5.5: TS-03～04の一部 | ts_burn_* / ts_storage_restore | 2世代の保存・検証、再送、電源断復旧を配列で模擬。実Flashと起動コードは未接続 |
 | 5.5: TS-02～04の一部 | ecu_map_validate / ecu_maps_* | 独立軸、全セルの有限性、VE非負、λ正値を検査。停止を確認して3表をRAMで一括更新。実車用の校正範囲、通信、制御ループへの接続、永続化は未実装 |
 | 5.1.3: 燃料分配 | ecu_fuel | VE・λ・dead time、K_crank、半量／全量を計算。空気質量と電池電圧等の物理入力は未接続 |
-| 5.1.2: 噴射方式 | injection_control_ne | 500rpm境界、初回位相確定優先、12周期待機／周期、低回転からの復帰（初回位相未確定の同時噴射→同時噴射も待機リセット）。ベンチで同期サービスから歯ごとに呼出し。燃料計算・パルスの自動予約は未接続 |
+| 5.1.2: 噴射方式 | injection_control_ne | 500rpm境界、初回位相確定優先、12周期待機／周期、低回転からの復帰（初回位相未確定の同時噴射→同時噴射も待機リセット）。ベンチで同期サービスから歯ごとに呼出し。ホストでは燃料計算・パルス自動予約にも接続 |
 | 5.1.1–2: 噴射予約 | injection_reserve / injection_end_delay | A/Bの終了角差360度、開始逆算、遅い開始／旧パルス重複の見送り |
 | 5.1.2: 切替・停止 | injection_cancel_pending / injection_stop | 未開始取消、実行中終了保持、停止で両グループ即時終了・世代更新・待機リセット。論理状態のみ |
 | 8 step 5: 試作出力整理 | main TIM2 callback | PC10/PB7トグル無効、LD2のみ、TIM2=1ms。GPIOリセット値は従来のLowを維持。外部回路の非作動極性は未確定 |
@@ -61,6 +63,8 @@
 一定速度の歯間予測には誤差がある。許容誤差・動的な再予約・遅刻・近接制約は確認リストに残す。
 
 ## 検証
+
+噴射統合後、PythonランナーとRelease版CTestで各15件成功。500 rpm一定でTDCオフセット24通りとA終了角720通りの全17,280組について両組の2周期分を照合した。GCC -O2とAddressSanitizer・UndefinedBehaviorSanitizer・float-cast-overflow併用でも全件成功（リーク検査を除く）。Armの通常、同期のみ、通信のみ、両ベンチ併用の4構成がリンク成功。実波形と変速時の角度精度は未検証。
 
 Q12保存モデル追加後、PythonランナーとRelease版CTestで各14件成功。初回・更新・旧面再利用の各32か所で電源断を模擬した。GCC -O2とAddressSanitizer・UndefinedBehaviorSanitizer・float-cast-overflow併用でも成功（リーク検査を除く）。Linuxの仮想シリアルポートと模擬USART2でPC試験を2回実施。Arm GCC 14.2.1・STM32CubeF4 v1.28.2で通常、同期のみ、通信のみ、両ベンチ併用の4構成がリンク成功。実機試験・TunerStudio接続は未実施。以下は従来の記録。
 

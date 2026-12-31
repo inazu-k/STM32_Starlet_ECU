@@ -75,7 +75,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 )
 
 if(STARLET_SYNC_BENCH)
-    target_sources(${CMAKE_PROJECT_NAME} PRIVATE Core/Src/engine_sync_board.c)
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE Core/Src/engine_sync_board.c Core/Src/injection_fuel.c)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STARLET_SYNC_BENCH=1)
 endif()
 

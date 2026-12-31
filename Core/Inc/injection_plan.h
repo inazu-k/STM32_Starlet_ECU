@@ -32,6 +32,8 @@ void injection_cancel_pending(InjectionPlan *plan);
  * ticks_to_end/width は同じタイマ単位、予約範囲は2^31 tick未満。 */
 InjectionReserve injection_reserve(InjectionPlan *plan, unsigned group,
                                   uint32_t now, uint32_t ticks_to_end, uint32_t width);
+/* 次の終了角までの進行角 (0,720]。不正入力は0を返す。 */
+double injection_end_distance(float current_deg, float end_a_deg, unsigned group);
 /* 30度のNE周期から次の終了角までのtick数を求める（歯間一定速の論理予測）。 */
 bool injection_end_delay(float current_deg, float end_a_deg, unsigned group,
                          uint32_t period_ticks, uint32_t *delay);

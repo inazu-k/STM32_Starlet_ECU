@@ -23,6 +23,13 @@ ctest --test-dir build/sync-host --output-on-failure
 `ctest --test-dir build/sync-host -R "^injection_sync$" --output-on-failure` で単独実行できる。
 [injection_sync_test.c](injection_sync_test.c)では、模擬時計1 MHzで400 rpmと500 rpmの歯列を作り、初回歯から停止・再始動までを一括処理した場合と1件ずつ処理した場合で比較する。初回待機、同期成立、低回転復帰、要求時刻、仮想予約の取消と終了保持、停止時の破棄、異常ラッチ、キュー満杯・あふれ、取出し中の欠落、時刻周回を検証する。予約は試験側で作る。出力波形や実機の遅延は測定しない。
 
+## NE/G・燃料計算から仮想タイマまでの統合試験
+
+`ctest --test-dir build/sync-host -R "^injection_fuel$" --output-on-failure` で単独実行できる。
+[injection_fuel_test.c](injection_fuel_test.c)では、1 MHzの模擬時計と確定済み3表を使用する。試験条件では400 rpmで増量後の半量とdead timeで5 ms、500 rpmの初回位相確定前は3 ms、確定後の全量は5 msとなる。A終了角45度とTDCオフセット15度を与え、A・Bの終了が12歯ずれ、各組が24歯ごとに繰り返すことを確認する。64歯の一括処理と個別処理を同じ期待時刻で照合する。さらにTDCオフセット24通りとA終了角720通りの計17,280組で、両組の開始・終了時刻を整数角から求めた期待値と照合する。
+
+開始時刻超過・旧パルスとの重複・低回転復帰・停止と同時の開始・再始動、入力無効・未校正・同期喪失・キュー欠落、停止中の確定表切替も確認する。値はすべてホスト試験専用。
+
 ## 3表の設定管理
 
 `ctest --test-dir build/sync-host -R "^ecu_maps$" --output-on-failure` で単独実行できる。
@@ -56,7 +63,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全14件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く12件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全15件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く13件になる。
 
 ```sh
 bash tools/check.sh
