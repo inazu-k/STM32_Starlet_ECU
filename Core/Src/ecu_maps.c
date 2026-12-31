@@ -135,8 +135,16 @@ reject:
 
 bool ecu_maps_commit(EcuMapStore *s, EcuMapPermit permit)
 {
+    return ecu_maps_commit_marked(s, permit, NULL, 0);
+}
+
+bool ecu_maps_commit_marked(EcuMapStore *s, EcuMapPermit permit,
+                            uint32_t *marker, uint32_t value)
+{
     if (!s || !s->editing) return false;
-    bool ok = s->written && (s->configured || s->written == ALL_MAPS) && allowed(s, permit);
+    /* 保存時は既存RAMと同じ内容の初回保存・再送も許す。 */
+    bool ok = (s->written || marker) && (s->configured || s->written == ALL_MAPS) &&
+              allowed(s, permit);
     unsigned next = 1U - s->active;
     for (unsigned i = 0; ok && i < ECU_MAP_COUNT; ++i) {
         EcuTable2 t = s->banks[next][i];
@@ -149,7 +157,8 @@ bool ecu_maps_commit(EcuMapStore *s, EcuMapPermit permit)
         uint32_t key = p.enter(p.context);
         ok = s->sync->count == 0 && !s->sync->loss_pending;
         if (ok) {
-            s->active = next;
+            if (marker && *marker != value) *marker = value;
+            if (s->written) s->active = next;
             s->configured = true;
         }
         p.leave(p.context, key);

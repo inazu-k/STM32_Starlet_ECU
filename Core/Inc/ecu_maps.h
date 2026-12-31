@@ -47,6 +47,10 @@ const EcuTable2 *ecu_maps_working(EcuMapStore *store, EcuMapPermit permit);
 /* 全表の基本検証と停止再確認に成功した場合のみRAMを一括切替する。
  * Flashへの保存や実出力許可は行わない。失敗時は編集を破棄する。 */
 bool ecu_maps_commit(EcuMapStore *store, EcuMapPermit permit);
+/* 保存モデル専用。検証済み作業面の公開と完了印のRAM代入を同じ排他で行う。
+ * markerは通常RAMのみ。物理Flash操作を排他内に持ち込まない。 */
+bool ecu_maps_commit_marked(EcuMapStore *store, EcuMapPermit permit,
+                            uint32_t *marker, uint32_t value);
 /* 切断・失効・操作取消時に未確定の変更を破棄する。 */
 void ecu_maps_abort(EcuMapStore *store);
 /* 確定済み3表を種類順に返す。未確定はNULL。次の確定後は再取得する。 */

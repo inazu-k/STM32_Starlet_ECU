@@ -1,0 +1,54 @@
+#ifndef TS_BURN_H
+#define TS_BURN_H
+
+#include "ts_edit.h"
+
+/* 電源断時に残る論理レコード。構造体の配置はFlashの記録形式ではない。 */
+typedef struct {
+    uint32_t version, generation, words;
+    uint32_t nx[ECU_MAP_COUNT], ny[ECU_MAP_COUNT];
+    uint32_t crc32, marker;
+} TsRecord;
+
+/* version、各配列のアドレス・容量は呼出し側の信頼済み設定。
+ * 記録部と独立した2本のfloat配列を用意し、初回はrecordをゼロ初期化する。
+ * 配列は設定RAM・通信バッファと共有しない。実Flashを直接渡さない。 */
+typedef struct {
+    uint32_t version;
+    TsRecord record[2];
+    float *values[2];
+    size_t capacity[2];
+} TsStorage;
+
+/* 起動時、同期入力開始前の初期化済み・未設定のstoreにだけ復元する。
+ * 成功時は世代番号、失敗時は0。復元は出力許可や停止確認を意味しない。 */
+uint32_t ts_storage_restore(const TsStorage *storage, EcuMapStore *store);
+
+typedef enum {
+    TS_BURN_IDLE, TS_BURN_ERASE, TS_BURN_HEADER, TS_BURN_DATA,
+    TS_BURN_CRC, TS_BURN_VERIFY, TS_BURN_FINISH
+} TsBurnPhase;
+typedef enum { TS_BURN_FAILED, TS_BURN_PENDING, TS_BURN_SAVED } TsBurnResult;
+
+/* ゼロ初期化し、mainで直列に実行する。保存中は2レコードと編集状態を専有。 */
+typedef struct {
+    TsEdit edit;
+    TsStorage *storage;
+    TsRecord intended;
+    TsBurnPhase phase;
+    size_t copied;
+    unsigned target;
+    bool reuse;
+} TsBurn;
+
+/* 待機中に識別・全ページ読戻し済みの編集を引き取る。検証失敗時は編集を破棄。
+ * 保存中の二重開始は進行中の処理を変更せずに拒否する。
+ * 始動防止と入力監視を保証できない場合は許可しない。 */
+bool ts_burn_begin(TsBurn *burn, TsStorage *storage, TsEdit *edit,
+                   TsEditContext ctx, bool start_inhibited,
+                   const uint8_t *expected, size_t size);
+/* 1段階ずつ進める。データ段階は1回に1要素。毎回最新の条件を与える。 */
+TsBurnResult ts_burn_step(TsBurn *burn, TsEditContext ctx, bool start_inhibited);
+void ts_burn_cancel(TsBurn *burn);
+
+#endif

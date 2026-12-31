@@ -27,6 +27,8 @@
 
 [停止中のマップ編集](Core/Inc/ts_edit.h)は、既存のVE・目標λ・点火進角の軸やセルを作業用RAMで変更し、読戻し後に一括確定または取消できます。ホスト試験用の内部APIです。USART2は引き続き読出し専用です。
 
+[二重保存・起動時復旧の論理モデル](Core/Inc/ts_burn.h)では、3表を世代ごとにまとめ、別々の配列を保存先として電源断を模擬できます。実Flashの消去・書込み、リンカ領域の予約、実機での起動時読込みは行いません。
+
 - [実装状況とAPIの利用契約](Docs_design/IMPLEMENTATION_STATUS.md)
 - [仕様追加確認リスト](Docs_design/IMPLEMENTATION_CONFIRMATIONS.md)
 

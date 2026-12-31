@@ -56,11 +56,11 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全13件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く11件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全14件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く12件になる。
 
 ```sh
 bash tools/check.sh
-ctest --test-dir build/check-host -R '^ts_(readout|edit|ini|uart|uart_ini)$' --output-on-failure
+ctest --test-dir build/check-host -R '^ts_(readout|edit|burn|ini|uart|uart_ini)$' --output-on-failure
 ```
 
 - [ts_readout_test.c](ts_readout_test.c) は起動直後、編集時、誤ったページ、短い要求、容量不足、寸法不一致、2バイトの長さとオフセット、両バイト順、切断、再識別を確認する。分割中にRAMを2回切り替えて同じ面を再利用し、旧値を読み終えてから新値を取得できることも検証する。
@@ -71,6 +71,12 @@ ctest --test-dir build/check-host -R '^ts_(readout|edit|ini|uart|uart_ini)$' --o
 ### 停止中の編集・変更取消（ホスト）
 
 [ts_edit_test.c](ts_edit_test.c) は実際の同期サービスとRAM管理に模擬NE入力を与え、確定済み3表を準備する。独立した軸、セルの部分更新、同値再送、元の値への復帰、明示取消と再編集を検証する。分割読戻しの欠落・重複、照合不一致、読戻し後の作業RAMの変化、期限切れ、通信異常、再識別、回転再開、切替直前の入力・欠落で旧設定が残ることも確認する。試験の期限は実機用設定ではない。
+
+### 二重保存・電源断復旧（ホスト）
+
+[ts_burn_test.c](ts_burn_test.c) は [編集試験と共通の模擬入力](ts_edit_fixture.h) で、保存対象の27要素と全軸を照合する。初回・更新・旧面再利用の3回について、各32ステップの直前と完了後に新しいRAMで復元する。完了前は旧世代（初回は未設定）、完了後は新世代だけが見えることを確認する。単独実行は `ctest --test-dir build/check-host -R '^ts_burn$' --output-on-failure`。
+
+形式・寸法・CRC・完了印の破損、CRCが正しい不正λ、同世代と世代上限、両記録無効、再送、再起動後の再保存、始動防止の解除、通信断、確定直前のNEと取得欠落も試験する。実ボードのFlashにはアクセスしない。
 
 ### NUCLEOでの読出し確認（手動・未実施）
 

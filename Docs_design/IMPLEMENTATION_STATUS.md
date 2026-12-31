@@ -1,10 +1,12 @@
 # 確定仕様の実装状況
 
-開発基点は develop `0b6f267`。Q12の停止中編集・変更取消を追記。未決事項の回答先は[実装確認票](IMPLEMENTATION_CONFIRMATIONS.md)、機能要求は[要求仕様書](ECU_Requirements_Specification.md)を参照。
+開発基点は develop `0b6f267`。Q12の二重保存・起動時復旧モデルを追記。未決事項の回答先は[実装確認票](IMPLEMENTATION_CONFIRMATIONS.md)、機能要求は[要求仕様書](ECU_Requirements_Specification.md)を参照。
 
 ## 次の実装と残件
 
 ### 直近の実装
+
+[二重保存と起動時復旧](../Core/Src/ts_burn.c)を編集処理に追加した。論理保存先に旧世代を残し、CRC・内容・停止条件を確認してから新世代を確定する。実機の割込み中の挙動や物理的な電源断は未検証。Flashの領域・寿命、始動防止と消去中の入力監視、確定単位と電源断時の保証はQ12で確認する。
 
 [停止中の編集処理](../Core/Src/ts_edit.c)を追加した。確定済み3表の各軸・セルを部分更新し、表ごとの差分、分割読戻し、取消とRAM確定をホストで検証した。通信での書込み受付、実車の許容値、Flash保存は未実装。実ボードでの確認はローカルで行う。
 
@@ -34,6 +36,7 @@
 | 5.1.3: テーブル | ecu_lookup1 / ecu_lookup2 | 不等間隔・独立軸、端点クランプ、双線形／線形補間、有限値と昇順検証 |
 | 5.5: TS-01～02の一部 | ts_readout_init / reply / reset | 識別照会、確定3表の分割読出しをホスト試験済み。USART2は模擬表だけを使用。実接続は未検証 |
 | 5.5: TS-02～03の一部 | ts_edit_* / ecu_maps_patch | 識別・互換性・停止条件を確認し、復号済み値の編集、差分管理、取消、全ページ照合とRAM切替を行う。UART未接続 |
+| 5.5: TS-03～04の一部 | ts_burn_* / ts_storage_restore | 2世代の保存・検証、再送、電源断復旧を配列で模擬。実Flashと起動コードは未接続 |
 | 5.5: TS-02～04の一部 | ecu_map_validate / ecu_maps_* | 独立軸、全セルの有限性、VE非負、λ正値を検査。停止を確認して3表をRAMで一括更新。実車用の校正範囲、通信、制御ループへの接続、永続化は未実装 |
 | 5.1.3: 燃料分配 | ecu_fuel | VE・λ・dead time、K_crank、半量／全量を計算。空気質量と電池電圧等の物理入力は未接続 |
 | 5.1.2: 噴射方式 | injection_control_ne | 500rpm境界、初回位相確定優先、12周期待機／周期、低回転からの復帰（初回位相未確定の同時噴射→同時噴射も待機リセット）。ベンチで同期サービスから歯ごとに呼出し。燃料計算・パルスの自動予約は未接続 |
@@ -59,7 +62,7 @@
 
 ## 検証
 
-Q12部分編集追加後、PythonランナーとRelease版CTestで各13件成功。GCC -O2とAddressSanitizer・UndefinedBehaviorSanitizer・float-cast-overflow併用でも成功（リーク検査を除く）。Linuxの仮想シリアルポートと模擬USART2でPC試験を2回実施。Arm GCC 14.2.1・STM32CubeF4 v1.28.2で通常、同期のみ、通信のみ、両ベンチ併用の4構成がリンク成功。実機試験・TunerStudio接続は未実施。以下は従来の記録。
+Q12保存モデル追加後、PythonランナーとRelease版CTestで各14件成功。初回・更新・旧面再利用の各32か所で電源断を模擬した。GCC -O2とAddressSanitizer・UndefinedBehaviorSanitizer・float-cast-overflow併用でも成功（リーク検査を除く）。Linuxの仮想シリアルポートと模擬USART2でPC試験を2回実施。Arm GCC 14.2.1・STM32CubeF4 v1.28.2で通常、同期のみ、通信のみ、両ベンチ併用の4構成がリンク成功。実機試験・TunerStudio接続は未実施。以下は従来の記録。
 
 `python3 tests/run_host_tests.py`で既存同期コア／サービス、追加計算・論理予約、HALスタブのADCを実行する。実機校正値はテスト値と分離する。
 2026-12-26 ローカルでCTestの8件が成功。injection_sync と ecu_maps はGCCの最適化（-O2）でも成功。マップ長の不一致、末尾セルの異常、軸重複、寸法オーバーフローを `model_boundary` に追加した。Armクロスビルドは通常構成と `STARLET_SYNC_BENCH=ON` の両方で成功。実機計測とTunerStudio接続は未実施。以下のレビュー履歴の検証結果は各変更時点の記録。
