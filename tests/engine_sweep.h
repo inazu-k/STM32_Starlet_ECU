@@ -12,6 +12,14 @@ static inline uint32_t tooth_time(unsigned n, unsigned rpm)
     return (uint32_t)(((n + 1) * UINT64_C(5000000) + rpm / 2) / rpm);
 }
 
+/* 累積歯時刻に同じ疑似乱数列の取得ジッタを加える。 */
+static inline uint32_t capture_tick(double time, unsigned jitter, uint32_t *seed)
+{
+    *seed = *seed * UINT32_C(1664525) + UINT32_C(1013904223);
+    int noise = (int)((*seed >> 8) % (2 * jitter + 1)) - (int)jitter;
+    return (uint32_t)(time + 0.5 + noise);
+}
+
 static inline const char *method_name(EngineSimTiming method)
 {
     const char *names[] = {"fixed", "latest", "median3"};

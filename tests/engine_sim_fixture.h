@@ -67,19 +67,19 @@ static void trace(void *context, uint32_t tick, EngineSimEdge edge, unsigned ind
     }
 }
 
-static void init_checked(Fixture *f, float offset, float end_a, SyncChecks checks)
+static void init_timed(Fixture *f, float offset, float end_a, SyncConfig config, SyncChecks checks)
 {
     static const float volts[] = {12}, rpm[] = {500}, dead[] = {1}, dwell[] = {3};
     const EcuMapShape shapes[] = {{1,1}, {1,1}, {1,1}};
     const float data[][3] = {{500,60,100}, {500,60,1}, {500,60,15}};
     const EcuMapPermit permit = {true,true,true};
-    *f = (Fixture){.now = UINT32_MAX - 303000 - STOP};
-    assert(engine_sync_service_init_checked(&f->service, (SyncConfig){500,20000,STOP},
+    *f = (Fixture){.now = UINT32_MAX - 303000 - config.stop_timeout_ticks};
+    assert(engine_sync_service_init_checked(&f->service, config,
                                             (SyncPlatform){enter,leave,now,f}, checks));
     assert(ecu_maps_init(&f->maps, &f->service, shapes, f->ram, 18));
     engine_sync_service_push_reference_isr(&f->service, f->now, true, false,
                                            checks.reference_tooth ? SYNC_REF_LOW : SYNC_REF_HIGH);
-    f->now += STOP;
+    f->now += config.stop_timeout_ticks;
     engine_sync_service_run(&f->service);
     assert(ecu_maps_begin(&f->maps, permit));
     for (unsigned i = 0; i < ECU_MAP_COUNT; ++i)
@@ -101,6 +101,11 @@ static void init_checked(Fixture *f, float offset, float end_a, SyncChecks check
                             .limits_valid = true},
         .sample = sample, .trace = trace, .context = f
     };
+}
+
+static inline void init_checked(Fixture *f, float offset, float end_a, SyncChecks checks)
+{
+    init_timed(f, offset, end_a, (SyncConfig){500,20000,STOP}, checks);
 }
 
 static inline void init(Fixture *f, float offset, float end_a)

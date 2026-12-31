@@ -51,9 +51,7 @@ static void trial(unsigned rpm, unsigned after, unsigned jitter, uint32_t seed,
     for (unsigned n = 0; n <= LAST; ++n) {
         time += 5000000.0 / (n < 31 ? rpm : after);
         truth[n] = time;
-        seed = seed * UINT32_C(1664525) + UINT32_C(1013904223);
-        int noise = (int)((seed >> 8) % (2 * jitter + 1)) - (int)jitter;
-        captured[n] = (uint32_t)(time + 0.5 + noise);
+        captured[n] = capture_tick(time, jitter, &seed);
     }
 
     unsigned target[2] = {0}, active[2] = {0}, sparks = 0, completed = 0;

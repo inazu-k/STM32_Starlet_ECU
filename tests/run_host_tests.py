@@ -20,6 +20,8 @@ cases = {
     'engine_simulation': ['tests/engine_simulation_test.c', *simulation_sources],
     'engine_timing': ['tests/engine_timing_test.c', *simulation_sources],
     'engine_range': ['tests/engine_range_test.c', *simulation_sources],
+    'engine_restart': ['tests/engine_restart_test.c', *simulation_sources],
+    'engine_threshold': ['tests/engine_threshold_test.c', *simulation_sources],
     'engine_noise': ['tests/engine_noise_test.c', *simulation_sources],
     'engine_budget': ['tests/engine_budget_test.c', *simulation_sources],
     'ignition_plan': ['tests/ignition_plan_test.c', 'Core/Src/ignition_plan.c', 'Core/Src/ecu_maps.c',

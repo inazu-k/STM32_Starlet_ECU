@@ -152,6 +152,49 @@ ctest --test-dir build/sync-host -R "^engine_(range|noise|budget)$" --output-on-
 - 7,500 rpmでは点火の理想余裕が0 µs。1歯666/667 µsからの予測は−4/+2 µsとなる。8,000 rpmの理想余裕は−250 µs。CSVの `first_ign_issue` は最初の予約判定だけを示す。
 - 別途、同時・角度指定での1周期ちょうどと超過、旧パルスとの重複、最大ドウェル、非通電時間の1 tick境界も検査する。
 
+<a id="engine-restart"></a>
+## 低回転の欠歯・再始動と500 rpm境界
+
+冒頭のCMakeビルド後に次のコマンドで再現できる。両試験ともホストのみで、同期ベンチや実出力の動作を変更しない。
+
+```sh
+ctest --test-dir build/sync-host -R "^engine_(restart|threshold)$" --output-on-failure
+./build/sync-host/engine_restart_tests --csv > build/sync-host/restart.csv
+./build/sync-host/engine_threshold_tests --csv > build/sync-host/threshold.csv
+```
+
+### 欠歯から停止・再始動まで
+
+[engine_restart_test.c](engine_restart_test.c)は250～1,000 rpmを1 rpm刻み、5設定、欠歯数1～3の計11,265条件。0始まりの25番まで正常に与え、26番から指定数のNEを除く。等速のまま72番まで追跡し、逐次処理とまとめてキューに入れた場合の停止回数・同期再取得・仮想イベントを照合する。停止期限の前後1 µs、停止継続、再始動時の初回噴射待機は別に確認する。周期下限は500 µs、周期比検査は直前3周期の中央値の60～170%を許容する。独立位相基準は与えない。
+
+各欄は751試行中、回転継続中に停止通知が出た試行数。最後の列は1歯欠落後に誤位置で同期を維持した試行数。
+
+| profile | 周期上限 / 停止期限 | 周期比 | 1歯欠落 | 2歯欠落 | 3歯欠落 | 1歯欠落時の誤位置 |
+|---|---|---|---:|---:|---:|---:|
+| base | 20 / 30 ms | 無効 | 250 | 500 | 750 | 501 |
+| ratio | 20 / 30 ms | 有効 | 500 | 750 | 751 | 0 |
+| ratio_long | 20 / 45 ms | 有効 | 500 | 750 | 751 | 0 |
+| bench | 100 / 250 ms | 無効 | 0 | 0 | 0 | 751 |
+| bench_ratio | 100 / 250 ms | 有効 | 0 | 0 | 0 | 0 |
+
+- `bench` は既存の同期ベンチの時間設定をホストで再現。`bench_ratio` は同じ時間設定で周期比を追加した仮定。欠歯直後の長い間隔を有効とすると、次のGまで誤位置で同期が続く。周期比で最初の歯を棄却すると履歴は消えるが、最終有効NE時刻は変わらない。次の歯でも累積間隔が周期上限を超えると、以後の歯も停止まで棄却される。停止期限を延ばすだけでは解消しない。
+- `rejected_ne` は最終有効NE時刻を更新しなかった受信歯数。`wrong_locked_edges` は同期中に実位置と異なった歯数。`stop_during_rotation` は回転中の停止通知有無。`restart_tooth` と `first_both_tooth` は停止後の初回歯と初回全数同時噴射の物理歯番号で、停止なしでは0。`relock_tooth` は位相再取得歯。全試行で一度同期を失う。
+- 停止後は初回歯の次で回転を確認し、さらに12周期待ってA・Bを同時に開始した。点火モデルは停止後に凍結したまま。停止なしでは位相を再取得しても `policy_required_at_end` が1のままで、噴射の通常要求は再開せず、点火も同期喪失状態を保持した。
+- `idle_gap_us` は停止期限から次の受信歯までの時間。停止なし、または期限ちょうどの受信では0。500 rpm・1歯欠落の `ratio` は0、`ratio_long` は5,000 µs。空キューで期限に処理できれば、この間は外部許可3項目をすべて真と仮定するとRAM編集を開始できた。入力監視未確認なら拒否し、次のNEがキューに入ると確定できず編集を破棄した。実際の操作可能時間や物理停止を保証する値ではない。通信とFlashは対象外。
+
+### 500 rpmでの方式切替と判定遅れ
+
+[engine_threshold_test.c](engine_threshold_test.c)は499・500・501 rpm一定と、480→500、520→500、499↔501、480↔520 rpmの9条件。49番目（0始まり）から速度を切り替える。取得時刻のジッタなし1回と±5・±20 µs各16回で計297試行。各入力を4方式で判定し、同期成立直後の25～120番を比較する。現行方式は統合シミュレーションの実際の噴射方式とも照合し、他の3方式は回転状態の判定だけを比較する。
+
+| 方式 | 500 rpm一定・±20 µsの切替回数 | 公称回転数と判定が異なる歯数 / 1,536歯 | 480→500 rpm・ジッタなしの遅れ |
+|---|---:|---:|---:|
+| current（直近1周期） | 1,044 | 744 | 0歯 |
+| mean4（直近4周期の平均） | 765 | 761 | 3歯 |
+| confirm3（反対側を3歯連続で確認） | 36 | 681 | 2歯 |
+| band_reference（上昇505・下降495 rpm） | 0 | 672 | 72歯すべてで未移行 |
+
+正解は500 rpm以上を始動後とする。`wrong_at_end_runs` は終了時に不一致の試行数。`max_initial_wrong_edges_after_step` は速度変更から初めて一致するまでの連続不一致歯数の最大で、一定速では0。ヒステリシスは要求仕様5.1.2の対象外となる比較用の仮定で、初回のみ500 rpmで判定する。切替の少なさだけで採用を決めない。
+
 ## 3表の設定管理
 
 `ctest --test-dir build/sync-host -R "^ecu_maps$" --output-on-failure` で単独実行できる。
@@ -185,7 +228,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全22件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く20件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全24件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く22件になる。
 
 ```sh
 bash tools/check.sh
