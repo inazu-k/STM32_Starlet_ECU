@@ -62,6 +62,39 @@ driveの466 msでは、先に予約したB組の開始が481 msに残ってい�
 
 CSVの4例のほか、時計周回、同時刻の噴射終了と点火、空キューの繰返し、入力欠落・キューあふれ、設定の不一致、共通入力と空気質量の無効化を検証する。
 
+<a id="engine-timing"></a>
+## 加減速時の角度誤差の比較
+
+[engine_timing_test.c](engine_timing_test.c)は、[共通の試験設定](engine_sim_fixture.h)で固定予約、直近1周期による更新、3周期中央値による更新を比較する。冒頭のCMakeビルド後に次を実行する。
+
+```sh
+ctest --test-dir build/sync-host -R "^engine_timing$" --output-on-failure
+./build/sync-host/engine_timing_tests --csv > build/sync-host/angle-errors.csv
+```
+
+模擬NEの24番目（0始まり）で同期し、この時点を累積角0度とする。1歯30度で、前後のNE時刻からイベントの角度を線形補間する。次の歯は事後評価にだけ用いる。目標は噴射A終了168度・B終了528度から各720度ごと、点火は15度BTDCで165度から180度ごと。噴射幅5 msと通電幅3 msも照合する。
+
+| profile | 模擬NE周期の条件 |
+|---|---|
+| steady | 10 ms一定 |
+| drive | 従来の加減速試験。400→500→625→400→500 rpm |
+| step_up / step_down | 31番目から10→8 ms、または8→10 ms |
+| ramp_up / ramp_down | 同期後40歯にわたり1歯50 µsずつ10→8 ms、または8→10 ms |
+| ripple | 8.8 msと9.2 msの交互入力 |
+| reversal | 9 msを基本とし、28番目を8 ms、29番目を10 msとする |
+
+driveは元の歯列の最終歯（累積1410度）までを評価する。全数同時方式の区間にある噴射終了888度と、最終歯より後の点火1425度は対象外。他の7条件は同期後1440度まで評価する。各方式で噴射終了31件、点火63件が対象。
+
+CSVの `elapsed_us` は試験開始からの経過時間。`error_deg` は実行時の累積角から目標角を引いた値で、正は遅れ、負は早まりを示す。`missing` は評価対象の未実行を示し、時刻・角度・誤差を空欄にして集計から除く。新規予約拒否が発生した周期と未実行の周期が同じとは限らない。
+
+| method | 噴射終了の最大絶対誤差 | 噴射未実行 | 点火の最大絶対誤差 | 点火未実行 |
+|---|---:|---:|---:|---:|
+| fixed | 177.00度 | 2 | 59.40度 | 0 |
+| latest | 8.67度 | 0 | 8.33度 | 0 |
+| median3 | 3.33度 | 0 | 0.68度 | 0 |
+
+固定予約で未実行の2件はdriveのB組528度とstep_upのB組1248度。driveの528度は固定予約で低回転復帰時に取り消され、両更新方式で462.8 msに終了する。緩やかな加減速では直近1周期、変化の反転では固定予約が最も正確だった。試験値は実機の許容誤差や校正値を規定しない。
+
 ## 3表の設定管理
 
 `ctest --test-dir build/sync-host -R "^ecu_maps$" --output-on-failure` で単独実行できる。
@@ -95,7 +128,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全17件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く15件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全18件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く16件になる。
 
 ```sh
 bash tools/check.sh

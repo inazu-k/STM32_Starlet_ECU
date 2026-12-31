@@ -6,6 +6,9 @@
 
 /* 記録専用。indexは噴射では組0/1、点火ではTDC位置0～3。 */
 typedef enum { SIM_INJ_START, SIM_INJ_END, SIM_DWELL_START, SIM_SPARK } EngineSimEdge;
+/* 未開始予約の比較試験専用。ゼロ初期化では従来の固定予約を維持する。 */
+typedef enum { SIM_FIXED, SIM_LATEST, SIM_MEDIAN3 } EngineSimTiming;
+
 typedef struct {
     InjectionFuel fuel;
     IgnitionPlan ignition;
@@ -13,6 +16,13 @@ typedef struct {
     EcuFuelInput (*sample)(void *context, uint32_t tick);
     void (*trace)(void *context, uint32_t tick, EngineSimEdge edge, unsigned index);
     void *context;
+    EngineSimTiming timing; /* 試験開始前に指定 */
+    /* 以下は内部状態と累積件数。blocked_updatesは更新できなかった候補の数。 */
+    uint32_t periods[2];
+    double pending_deg[2];
+    bool have_spark;
+    uint32_t last_spark;
+    uint32_t fuel_updates, spark_updates, blocked_updates;
     EcuFuelInput cached;
     bool sampled;
 } EngineSimulation;
