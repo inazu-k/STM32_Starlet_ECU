@@ -30,7 +30,8 @@ typedef struct {
  * 構成から与える。countは全RAMの要素数。成功しても初回確定まで有効表なし。 */
 bool ecu_maps_init(EcuMapStore *store, EngineSyncService *sync,
                    const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count);
-/* 停止中に編集を開始し、確定値があれば作業領域へ複製する。 */
+/* 停止とNE無入力を確認し、確定値があれば作業領域へ複製する。
+ * 無入力の確認には同期サービスの定期実行が必要。外部許可は別途確認する。 */
 bool ecu_maps_begin(EcuMapStore *store, EcuMapPermit permit);
 /* 復号済みの1表（X軸、Y軸、Y行X列のセルの順）を作業領域へコピーする。
  * countは実際のfloat要素数。通信上の形式は規定しない。失敗時は編集を破棄。 */

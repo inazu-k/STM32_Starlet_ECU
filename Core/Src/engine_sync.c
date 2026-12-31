@@ -57,10 +57,12 @@ bool engine_sync_tooth_with_reference(EngineSync *sync, uint32_t tick,
                                       SyncMarker marker, SyncReference reference)
 {
     if (sync == NULL || !sync->configured) return false;
+    sync->last_edge_tick = tick;
     if (sync->have_ne) {
         uint32_t period = tick - sync->last_tick;
         SyncFault fault = check_period(sync, period);
         if (fault != SYNC_OK) {
+            if (sync->rejected_edges != UINT32_MAX) ++sync->rejected_edges;
             invalidate(sync, fault);
             return false; /* 棄却したNEを時刻・位相の基準にしない。 */
         }
@@ -70,6 +72,9 @@ bool engine_sync_tooth_with_reference(EngineSync *sync, uint32_t tick,
         }
         sync->period_ticks = period;
     }
+    /* G・独立基準だけの不一致はNE周期の棄却に含めない。 */
+    sync->rejected_edges = 0;
+    sync->capture_uncertain = false;
     sync->last_tick = tick;
     sync->have_ne = true;
     if (marker != SYNC_G_NONE && marker != SYNC_G1 && marker != SYNC_G2) {
@@ -120,6 +125,14 @@ void engine_sync_poll(EngineSync *sync, uint32_t now)
 {
     if (sync != NULL && sync->configured && sync->have_ne &&
         (uint32_t)(now - sync->last_tick) >= sync->config.stop_timeout_ticks) {
+        /* 遅れて処理しても期限とその時点の観測結果を保存する。 */
+        sync->last_stop = (SyncStopInfo){
+            .evidence = sync->capture_uncertain ? SYNC_STOP_CAPTURE_LOSS :
+                        sync->rejected_edges ? SYNC_STOP_REJECTED : SYNC_STOP_NO_EDGE,
+            .deadline_tick = sync->last_tick + sync->config.stop_timeout_ticks,
+            .last_edge_tick = sync->last_edge_tick,
+            .rejected_edges = sync->rejected_edges
+        };
         invalidate(sync, SYNC_TIMEOUT);
         sync->have_ne = false;
     }
@@ -127,5 +140,7 @@ void engine_sync_poll(EngineSync *sync, uint32_t now)
 
 void engine_sync_capture_loss(EngineSync *sync)
 {
-    if (sync != NULL && sync->configured) invalidate(sync, SYNC_CAPTURE_LOSS);
+    if (sync == NULL || !sync->configured) return;
+    sync->capture_uncertain = true;
+    invalidate(sync, SYNC_CAPTURE_LOSS);
 }

@@ -46,7 +46,7 @@ static bool allowed(EcuMapStore *s, EcuMapPermit permit)
         !permit.reservations_clear) return false;
     SyncStatus status = engine_sync_service_get_status(s->sync);
     if (!status.core.configured || status.core.have_ne || status.core.fault != SYNC_TIMEOUT ||
-        status.queued || status.loss_pending || !status.stops || status.stops == UINT32_MAX)
+        !status.input_quiet || !status.stops || status.stops == UINT32_MAX)
         return false;
     if (!s->editing) {
         s->stop_id = status.stops;

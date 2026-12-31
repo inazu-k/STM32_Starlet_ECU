@@ -77,6 +77,56 @@ static void save(Bench *b, unsigned revision)
     assert(ts_burn_step(&b->burn, ready, true) == TS_BURN_SAVED);
 }
 
+/* 周期棄却からの無入力時間が満ちるまで、外部許可が揃っても編集を開始できない。 */
+static void rejected_before_stop(void)
+{
+    Bench b;
+    setup(&b);
+    Fixture *f = &b.f;
+    uint32_t first = f->tick + 1000;
+    engine_sync_service_push_isr(&f->sync, first, true, false);
+    engine_sync_service_push_isr(&f->sync, first + 2500, false, false);
+    f->tick = first + 3000;
+    engine_sync_service_run(&f->sync);
+    assert(f->sync.core.fault == SYNC_TIMEOUT && !begin(f, ready));
+    f->tick = first + 5499;
+    engine_sync_service_run(&f->sync);
+    assert(!begin(f, ready));
+    f->tick++;
+    engine_sync_service_run(&f->sync);
+    TsEditContext unverified = ready;
+    unverified.permit.monitoring_ok = false;
+    assert(!begin(f, unverified));
+    save(&b, 1);
+    boot(&b, 1, active(f));
+}
+
+/* 停止期限ちょうどの再始動歯は既にキューから取り出されている。 */
+typedef struct { Fixture *fixture; unsigned calls; } Restart;
+
+static void observe_restart(void *context, SyncEventKind kind, uint32_t tick, const EngineSync *core)
+{
+    Restart *r = context;
+    Fixture *f = r->fixture;
+    if (kind != SYNC_EVENT_STOP) return;
+    assert(tick == f->tick && !core->have_ne && !f->sync.count);
+    assert(core->last_stop.evidence == SYNC_STOP_NO_EDGE);
+    assert(!begin(f, ready));
+    ++r->calls;
+}
+
+static void same_tick_restart(void)
+{
+    Fixture f;
+    load(&f);
+    Restart r = {&f, 0};
+    engine_sync_service_push_isr(&f.sync, f.tick + 1000, true, false);
+    f.tick += 4000;
+    engine_sync_service_push_isr(&f.sync, f.tick, false, false);
+    engine_sync_service_run_observed(&f.sync, observe_restart, &r);
+    assert(r.calls == 1 && f.sync.core.have_ne && !begin(&f, ready));
+}
+
 static void power_cuts(void)
 {
     Bench b;
@@ -262,6 +312,8 @@ static void reject_before_erase(void)
 
 int main(void)
 {
+    rejected_before_stop();
+    same_tick_restart();
     power_cuts();
     invalid_records();
     interrupted_save();

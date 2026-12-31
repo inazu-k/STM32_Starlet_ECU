@@ -23,6 +23,19 @@ static bool poll(EngineSyncService *s, uint32_t tick)
     return had_ne && !s->core.have_ne;
 }
 
+/* 空キュー確認と同じ排他区間内で呼ぶ。最後の有効NEからの停止期限は
+ * 変更しない。無入力確認後は次の入力まで保持し、長時間停止中の周回に備える。 */
+static bool poll_empty(EngineSyncService *s)
+{
+    uint32_t now = s->platform.now(s->platform.context);
+    bool stopped = poll(s, now);
+    const EngineSync *core = &s->core;
+    if (!core->have_ne && core->fault == SYNC_TIMEOUT && !core->capture_uncertain &&
+        now - core->last_edge_tick >= core->config.stop_timeout_ticks)
+        s->input_quiet = true;
+    return stopped;
+}
+
 /* Caller holds the platform critical section. Producer remains suspended. */
 static bool recover(EngineSyncService *s)
 {
@@ -31,6 +44,7 @@ static bool recover(EngineSyncService *s)
     s->count = 0;
     ++s->generation;
     SyncState before = s->core.state;
+    s->input_quiet = false;
     engine_sync_capture_loss(&s->core);
     account(s, before, s->core.have_ne);
     increment(&s->recoveries);
@@ -96,7 +110,7 @@ static void notify_stop(EngineSyncService *s, SyncObserver observer, void *conte
 {
     if (observer)
         observer(context, SYNC_EVENT_STOP,
-                 s->core.last_tick + s->core.config.stop_timeout_ticks, &s->core);
+                 s->core.last_stop.deadline_tick, &s->core);
 }
 
 void engine_sync_service_run_observed(EngineSyncService *s,
@@ -114,7 +128,7 @@ void engine_sync_service_run_observed(EngineSyncService *s,
         }
         if (s->count == 0 || n == SYNC_QUEUE_CAPACITY) {
             /* Empty check, clock sample and poll cannot race with the ISR. */
-            bool stopped = s->count == 0 && poll(s, s->platform.now(s->platform.context));
+            bool stopped = s->count == 0 && poll_empty(s);
             s->platform.leave(s->platform.context, key);
             if (stopped) notify_stop(s, observer, context);
             return;
@@ -122,6 +136,8 @@ void engine_sync_service_run_observed(EngineSyncService *s,
         SyncInputEvent event = s->queue[s->tail];
         s->tail = (s->tail + 1U) % SYNC_QUEUE_CAPACITY;
         --s->count;
+        /* 取り出した再始動歯の直前にSTOP通知があっても無入力扱いにしない。 */
+        s->input_quiet = false;
         s->platform.leave(s->platform.context, key);
 
         if (event.generation != s->generation || s->loss_pending) continue;
@@ -154,6 +170,7 @@ SyncStatus engine_sync_service_get_status(EngineSyncService *s)
     status.queued = s->count;
     status.high_water = s->high_water;
     status.loss_pending = s->loss_pending;
+    status.input_quiet = s->input_quiet && !status.queued && !status.loss_pending;
     if (s->loss_pending) engine_sync_capture_loss(&status.core);
     s->platform.leave(s->platform.context, key);
     return status;

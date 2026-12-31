@@ -38,6 +38,9 @@ typedef struct {
     uint32_t queued;
     uint32_t high_water;
     bool loss_pending;
+    /* 停止後、棄却を含む最終処理歯から停止時間以上経過し、未処理入力なし。
+     * 外部の監視健全性やエンジンの物理停止は保証しない。 */
+    bool input_quiet;
 } SyncStatus;
 
 typedef struct {
@@ -48,6 +51,7 @@ typedef struct {
     volatile uint32_t dropped_events, high_water;
     volatile bool loss_pending;
     uint32_t generation, recoveries, stops, sync_losses;
+    bool input_quiet; /* 空キューでの時刻確認後にのみ成立 */
     bool initialized;
 } EngineSyncService;
 

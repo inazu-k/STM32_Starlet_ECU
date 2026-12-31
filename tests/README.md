@@ -160,6 +160,7 @@ ctest --test-dir build/sync-host -R "^engine_(range|noise|budget)$" --output-on-
 ```sh
 ctest --test-dir build/sync-host -R "^engine_(restart|threshold)$" --output-on-failure
 ./build/sync-host/engine_restart_tests --csv > build/sync-host/restart.csv
+./build/sync-host/engine_restart_tests --diagnostics > build/sync-host/stop-diagnostics.csv
 ./build/sync-host/engine_threshold_tests --csv > build/sync-host/threshold.csv
 ```
 
@@ -180,7 +181,23 @@ ctest --test-dir build/sync-host -R "^engine_(restart|threshold)$" --output-on-f
 - `bench` は既存の同期ベンチの時間設定をホストで再現。`bench_ratio` は同じ時間設定で周期比を追加した仮定。欠歯直後の長い間隔を有効とすると、次のGまで誤位置で同期が続く。周期比で最初の歯を棄却すると履歴は消えるが、最終有効NE時刻は変わらない。次の歯でも累積間隔が周期上限を超えると、以後の歯も停止まで棄却される。停止期限を延ばすだけでは解消しない。
 - `rejected_ne` は最終有効NE時刻を更新しなかった受信歯数。`wrong_locked_edges` は同期中に実位置と異なった歯数。`stop_during_rotation` は回転中の停止通知有無。`restart_tooth` と `first_both_tooth` は停止後の初回歯と初回全数同時噴射の物理歯番号で、停止なしでは0。`relock_tooth` は位相再取得歯。全試行で一度同期を失う。
 - 停止後は初回歯の次で回転を確認し、さらに12周期待ってA・Bを同時に開始した。点火モデルは停止後に凍結したまま。停止なしでは位相を再取得しても `policy_required_at_end` が1のままで、噴射の通常要求は再開せず、点火も同期喪失状態を保持した。
-- `idle_gap_us` は停止期限から次の受信歯までの時間。停止なし、または期限ちょうどの受信では0。500 rpm・1歯欠落の `ratio` は0、`ratio_long` は5,000 µs。空キューで期限に処理できれば、この間は外部許可3項目をすべて真と仮定するとRAM編集を開始できた。入力監視未確認なら拒否し、次のNEがキューに入ると確定できず編集を破棄した。実際の操作可能時間や物理停止を保証する値ではない。通信とFlashは対象外。
+- `idle_gap_us` は停止期限から次の受信歯までの時間。停止なし、または期限ちょうどの受信では0。500 rpm・1歯欠落の `ratio` は0、`ratio_long` は5,000 µs。次の診断試験では空キューで期限に処理できると仮定する。
+
+<a id="stop-diagnostics"></a>
+### 停止前の入力とRAM編集の可否
+
+`--diagnostics` は同じ11,265条件を `profile,rpm,missing` で対応付ける。停止判定と無入力の確認を分け、RAM編集と模擬保存ではどちらも必要とする。実ボードの書込み、物理Flash、独立した停止センサは対象外。
+
+| 停止までの観測（stop_evidence） | 条件数 | 停止から次の受信まで空きあり | 外部許可を全て真と仮定し編集開始 |
+|---|---:|---:|---:|
+| 停止通知なし（no_stop） | 5,763 | 0 | 0 |
+| 周期棄却あり（rejected） | 3,719 | 3,716 | 0 |
+| 有効NEの後に受信なし（no_edge） | 1,783 | 1,781 | 1,781 |
+
+- `deadline_us` と `last_edge_us` は欠歯直前の有効NEから停止期限と最終処理歯までの時間。`rejected_at_stop` はその間に周期異常で棄却した歯数。停止なしではこれらの項目を0とする。逐次処理とキュー一括処理で停止記録が一致することを確認する。
+- `edit_started_with_external_permits` は停止期限に入力監視健全・出力停止・予約解除をすべて真と仮定し、空き時間中にRAM編集を開始した場合のみ1。実際の操作時間や書込み成功を表さない。次のNEがキューに入った時点で確定を試みると未確定の変更は破棄される。入力監視が未確認なら開始できない。
+- 500 rpm・1歯欠落の `ratio_long` は20、30、40 msの歯を棄却し、45 msで停止。最終処理歯から5 msしか経っておらず編集を拒否する。50 msで再入力がある。300 rpm・1歯欠落の `ratio` は30 msの停止期限まで受信がなく、次の受信は33,334 µs。停止期限の時点で実際に停止した場合と同じ入力履歴になり、NEだけで両者を区別できない。
+- [同期サービス試験](engine_sync_service_test.c)では取得欠落時の判定保留、重複時刻、Gだけの異常、32 bit時計周回と長時間停止を検査する。[保存試験](ts_burn_test.c)では棄却後の無入力確認の1 tick手前と境界、監視未確認時の拒否、停止通知と同時の再入力、模擬保存・復元を検査する。
 
 ### 500 rpmでの方式切替と判定遅れ
 

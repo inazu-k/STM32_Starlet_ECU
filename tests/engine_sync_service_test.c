@@ -68,8 +68,85 @@ static void acquire(Fixture *f, uint32_t tick, unsigned start)
     CHECK(engine_sync_service_get_status(&f->service).core.state == SYNC_LOCKED);
 }
 
+static SyncStatus at(Fixture *f, uint32_t tick)
+{
+    f->tick = tick;
+    engine_sync_service_run(&f->service);
+    return engine_sync_service_get_status(&f->service);
+}
+
+static void stop_evidence(void)
+{
+    Fixture f;
+    init(&f);
+    uint32_t start = UINT32_MAX - 2500;
+    SyncStatus s = at(&f, start);
+    CHECK(!s.input_quiet && s.core.last_stop.evidence == SYNC_STOP_NONE);
+    push(&f, start, 0);
+    push(&f, start + 50, 1);
+    push(&f, start + 2200, 2);
+    push(&f, start + 2700, 3);
+    s = at(&f, start + 2999);
+    CHECK(!s.input_quiet && s.core.have_ne && s.core.last_tick == start);
+    CHECK(s.core.last_edge_tick == start + 2700 && s.core.rejected_edges == 3);
+    s = at(&f, start + 3000);
+    CHECK(s.stops == 1 && !s.input_quiet && s.core.fault == SYNC_TIMEOUT);
+    CHECK(s.core.last_stop.evidence == SYNC_STOP_REJECTED);
+    CHECK(s.core.last_stop.deadline_tick == start + 3000 && s.core.last_stop.rejected_edges == 3);
+    CHECK(s.core.last_stop.last_edge_tick == start + 2700);
+    CHECK(!at(&f, start + 5699).input_quiet);
+    CHECK(at(&f, start + 5700).input_quiet);
+    /* 長時間停止中、時計が最終受信時刻まで一周しても確認は失効しない。 */
+    for (uint32_t i = 1; i <= 4; ++i)
+        CHECK(at(&f, start + 2700 + i * UINT32_C(0x40000000)).input_quiet);
+    push(&f, start + 3000, 0);
+    CHECK(!engine_sync_service_get_status(&f.service).input_quiet);
+    s = at(&f, f.tick);
+    CHECK(s.core.have_ne && !s.input_quiet && !s.core.rejected_edges);
+    CHECK(s.core.last_stop.evidence == SYNC_STOP_REJECTED && s.core.last_stop.rejected_edges == 3);
+    s = at(&f, f.tick + 3000);
+    CHECK(s.stops == 2 && s.input_quiet && s.core.last_stop.evidence == SYNC_STOP_NO_EDGE);
+
+    /* 同じ時刻の重複も1件。後続の周期正常なG異常で、時刻基準は更新される。 */
+    push(&f, 10000, 0);
+    push(&f, 10000, 1);
+    s = at(&f, 10000);
+    CHECK(s.core.rejected_edges == 1);
+    engine_sync_service_push_isr(&f.service, 11000, true, true);
+    s = at(&f, 11000);
+    CHECK(!s.core.rejected_edges && s.core.last_tick == 11000 && s.core.fault == SYNC_BAD_MARKER);
+    s = at(&f, 15000);
+    CHECK(s.input_quiet && s.core.last_stop.evidence == SYNC_STOP_NO_EDGE);
+    CHECK(s.core.last_stop.deadline_tick == 14000);
+}
+
+static void lost_input(void)
+{
+    Fixture f;
+    init(&f);
+    push(&f, 1000, 0);
+    push(&f, 1050, 1);
+    (void)at(&f, 1050);
+    engine_sync_service_loss_isr(&f.service);
+    SyncStatus s = at(&f, 2000);
+    CHECK(s.core.capture_uncertain && !s.input_quiet);
+    s = at(&f, 4000);
+    CHECK(s.stops == 1 && s.core.last_stop.evidence == SYNC_STOP_CAPTURE_LOSS);
+    CHECK(s.core.last_stop.rejected_edges == 1 && !s.input_quiet);
+    CHECK(!at(&f, 14000).input_quiet);
+    push(&f, 15000, 0);
+    s = at(&f, 18000);
+    CHECK(s.input_quiet && !s.core.capture_uncertain && s.stops == 2);
+    engine_sync_service_loss_isr(&f.service);
+    CHECK(!engine_sync_service_get_status(&f.service).input_quiet);
+    CHECK(!at(&f, 18001).input_quiet);
+    CHECK(!at(&f, 24000).input_quiet);
+}
+
 int main(void)
 {
+    stop_evidence();
+    lost_input();
     Fixture f;
     /* Backlog must use event timestamps, including wrap, rather than wall time. */
     init(&f);
