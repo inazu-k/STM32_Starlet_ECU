@@ -39,6 +39,29 @@ ctest --test-dir build/sync-host --output-on-failure
 - 確定表と編集中の表、定数ドウェル、最大通電時間、最小非通電時間、高回転時の時間不足、無効入力と数値範囲を検証する。
 - 停止と開始・点火が同時の場合、未開始と通電中で扱いを分ける。再始動歯、G位置異常、取得欠落で古い予約が再生されないことを確認する。
 
+<a id="engine-simulation"></a>
+## 噴射・点火の統合シミュレーション
+
+冒頭のCMakeビルド後、[engine_simulation_test.c](engine_simulation_test.c)を単独で実行する。CSVは任意。Windowsでは実行ファイル名に `.exe` を付ける。
+
+```sh
+ctest --test-dir build/sync-host -R "^engine_simulation$" --output-on-failure
+./build/sync-host/engine_simulation_tests --csv > build/sync-host/simulation.csv
+```
+
+各試験は1 MHzの共通時計と模擬3表を使用する。CSVの `elapsed_us` は各シナリオ開始からの経過時間。噴射の `index` はA＝0、B＝1。通電開始と点火は#1圧縮TDCから180度ごとの位置0～3を示す。`snapshot` はキュー処理後の状態で、歯をまとめて投入した区間は最後の状態のみ記録する。`ignition_stage` は停止や異常で凍結された場合、最後の論理状態を示す。実コイルの状態は表さない。
+
+| シナリオ | 確認内容 |
+|---|---|
+| drive | 400→500→625→400→500 rpmから停止。個別処理と64件＋8件の一括処理で同じ28イベントを照合する |
+| stop_pending | 280 msで停止期限と両開始が一致。噴射と通電を開始しない |
+| stop_active | 279 msで噴射と通電を開始。280 msで噴射を終了し、点火側は通電中の記録と予定時刻を保持。再始動では点火を自動再開しない |
+| lost_phase | 噴射・通電中にG位置異常を挿入。再同期だけでは通常要求を再開しない |
+
+driveの466 msでは、先に予約したB組の開始が481 msに残っているため、次周期を予約できず `b_rejected_total` が1になる。478.5 msの低回転復帰で未開始分を取り消す。一定速予測と各組1件の未開始枠による制約を再現する試験であり、実機の角度精度や動的な再予約方式は未確定。
+
+CSVの4例のほか、時計周回、同時刻の噴射終了と点火、空キューの繰返し、入力欠落・キューあふれ、設定の不一致、共通入力と空気質量の無効化を検証する。
+
 ## 3表の設定管理
 
 `ctest --test-dir build/sync-host -R "^ecu_maps$" --output-on-failure` で単独実行できる。
@@ -72,7 +95,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全16件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く14件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全17件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く15件になる。
 
 ```sh
 bash tools/check.sh

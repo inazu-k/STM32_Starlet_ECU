@@ -31,4 +31,10 @@ typedef struct {
  * 入力と時計は時刻順、処理間隔は2^31 tick未満。 */
 void injection_fuel_run(InjectionFuel *fuel, EngineSyncService *service);
 
+/* 他の計画と同期通知を共有する場合はrunの代わりにこちらを使う。
+ * 同期通知を時刻順に渡し、未処理の通知を残さず歯間の時計を進める。 */
+void injection_fuel_event(void *context, SyncEventKind kind, uint32_t tick,
+                          const EngineSync *core);
+void injection_fuel_advance(InjectionFuel *fuel, uint32_t until);
+
 #endif

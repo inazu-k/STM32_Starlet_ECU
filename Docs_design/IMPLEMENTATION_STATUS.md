@@ -1,10 +1,12 @@
 # 確定仕様の実装状況
 
-開発基点は develop `0b6f267`。点火のホスト統合試験を追記。未決事項の回答先は[実装確認票](IMPLEMENTATION_CONFIRMATIONS.md)、機能要求は[要求仕様書](ECU_Requirements_Specification.md)を参照。
+開発基点は develop `0b6f267`。噴射・点火の共通時計による統合試験を追記。未決事項の回答先は[実装確認票](IMPLEMENTATION_CONFIRMATIONS.md)、機能要求は[要求仕様書](ECU_Requirements_Specification.md)を参照。
 
 ## 次の実装と残件
 
 ### 直近の実装
+
+[噴射・点火の統合シミュレーション](../Core/Src/engine_simulation.c)を追加した。共通のNE/G通知・校正角・センサ値を使い、[試験とCSV出力](../tests/README.md#engine-simulation)で両計画の時刻を照合する。加速時に未開始枠が埋まって次周期を予約できない例を確認した。旧予約の動的な再計算、許容誤差と異常時の実機動作は引き続き未決。
 
 [点火計算と仮想予約](../Core/Src/ignition_plan.c)を追加した。確定点火表と模擬入力、外部指定のドウェル表・制約から通電開始と点火時刻を算出する。[試験](../tests/ignition_plan_test.c)で停止時の未開始取消と通電中の記録保持を確認。実機の通電終了・再許可やIGT駆動はQ09の残件。
 
@@ -66,6 +68,8 @@
 一定速度の歯間予測には誤差がある。許容誤差・動的な再予約・遅刻・近接制約は確認リストに残す。
 
 ## 検証
+
+共通時計の追加後、PythonランナーとRelease版CTestで各17件成功。加減速の28イベントについて個別・一括処理の時刻と順序が一致した。GCC -O2とAddressSanitizer・UndefinedBehaviorSanitizer・float-cast-overflow併用でも全件成功（リーク検査を除く）。通常、同期のみ、通信のみ、両ベンチ併用のArmビルドが成功。ボードのmain・ISRから統合シミュレーションは呼ばない。実波形は未検証。
 
 点火モデル追加後、PythonランナーとRelease版CTestで各16件成功。TDCオフセット720通り、加速時の予約保持、停止と開始・点火の同時刻、同期喪失をホストで検証した。GCC -O2とAddressSanitizer・UndefinedBehaviorSanitizer・float-cast-overflow併用でも全件成功（リーク検査を除く）。Armの通常、同期のみ、通信のみ、両ベンチ併用の4構成がリンク成功。実機への書込みとIGT・一次電流の波形確認は未実施。
 

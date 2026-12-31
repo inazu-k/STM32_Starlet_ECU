@@ -1,4 +1,5 @@
 #include "injection_fuel.h"
+#include "sync_replay.h"
 
 #define HALF UINT32_C(0x80000000)
 
@@ -14,8 +15,9 @@ static void trace(InjectionFuel *f, uint32_t tick, unsigned g, bool active)
 
 /* 指定時刻までの期限を古い順に再生する。各組に終了1件と未開始1件まで。
  * 同じtickに旧パルス終了と新パルス開始が重なる場合も両方記録する。 */
-static void advance(InjectionFuel *f, uint32_t until)
+void injection_fuel_advance(InjectionFuel *f, uint32_t until)
 {
+    if (!f) return;
     InjectionPlan *p = &f->sync.plan;
     for (;;) {
         bool found = false;
@@ -117,9 +119,10 @@ static void angled(InjectionFuel *f, uint32_t tick, const EngineSync *core)
     }
 }
 
-static void observe(void *context, SyncEventKind kind, uint32_t tick, const EngineSync *core)
+void injection_fuel_event(void *context, SyncEventKind kind, uint32_t tick, const EngineSync *core)
 {
     InjectionFuel *f = context;
+    if (!f) return;
     InjectionPlan *p = &f->sync.plan;
     /* 欠落時刻は不明。復旧時刻までの未開始分を遡って生成しない。 */
     if (kind == SYNC_EVENT_LOSS) {
@@ -127,7 +130,7 @@ static void observe(void *context, SyncEventKind kind, uint32_t tick, const Engi
         injection_sync_event(&f->sync, kind, tick, core);
         return;
     }
-    advance(f, tick - 1);
+    injection_fuel_advance(f, tick - 1);
     if (kind == SYNC_EVENT_STOP) {
         f->remaining_deg[0] = f->remaining_deg[1] = 0;
         for (unsigned g = 0; g < 2; ++g)
@@ -137,23 +140,16 @@ static void observe(void *context, SyncEventKind kind, uint32_t tick, const Engi
     if (kind != SYNC_EVENT_NE) return;
     if (f->sync.last_action == INJ_NEEDS_POLICY) injection_cancel_pending(p);
     /* 同時刻の停止・方式変更・異常を未開始予約より先に反映する。 */
-    advance(f, tick);
+    injection_fuel_advance(f, tick);
     if (f->sync.last_action == INJ_BOTH_DUE) simultaneous(f, tick);
     else if (!f->sync.control.policy_required && f->sync.control.mode == INJ_ANGLED)
         angled(f, tick, core);
-    advance(f, tick);
+    injection_fuel_advance(f, tick);
 }
 
 void injection_fuel_run(InjectionFuel *f, EngineSyncService *service)
 {
     if (!f || !service || !service->initialized) return;
-    bool lost = service->loss_pending;
-    engine_sync_service_run_observed(service, observe, f);
-    /* 欠落復旧は停止判定前に戻るため、同じ模擬時刻でもう一度空キューを処理。 */
-    if (lost) engine_sync_service_run_observed(service, observe, f);
-    SyncPlatform clock = service->platform;
-    uint32_t key = clock.enter(clock.context);
-    uint32_t now = clock.now(clock.context);
-    clock.leave(clock.context, key);
-    advance(f, now);
+    uint32_t now = sync_replay(service, injection_fuel_event, f);
+    injection_fuel_advance(f, now);
 }
