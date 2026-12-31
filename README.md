@@ -25,6 +25,8 @@
 
 `STARLET_TS_BENCH=ON` は[識別・分割読出しの通信試験](tests/README.md#ts-readout)専用です。USART2から試験用固定3表だけを返します。同期ベンチとは独立で、どちらも既定OFFです。設定RAMの書込み、Flash保存、実出力は行いません。実ボードとTunerStudio MSの接続は未検証です。
 
+[停止中のマップ編集](Core/Inc/ts_edit.h)は、既存のVE・目標λ・点火進角の軸やセルを作業用RAMで変更し、読戻し後に一括確定または取消できます。ホスト試験用の内部APIです。USART2は引き続き読出し専用です。
+
 - [実装状況とAPIの利用契約](Docs_design/IMPLEMENTATION_STATUS.md)
 - [仕様追加確認リスト](Docs_design/IMPLEMENTATION_CONFIRMATIONS.md)
 

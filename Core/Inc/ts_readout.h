@@ -20,6 +20,7 @@ typedef struct {
     const TsReadProfile *profile;
     uint8_t *page;
     size_t page_size;
+    size_t read_until; /* 現在の複製から先頭より連続して応答したバイト数 */
     bool identified, captured;
 } TsReadout;
 
@@ -29,6 +30,12 @@ bool ts_readout_init(TsReadout *s, const TsReadProfile *profile,
                      uint8_t *page, size_t capacity);
 /* 切断、タイムアウト、設定管理の再初期化時に呼び、再識別を必須にする。 */
 void ts_readout_reset(TsReadout *s);
+/* 識別状態を維持し、次の読出しで最新の表から複製し直す。 */
+void ts_readout_invalidate(TsReadout *s);
+/* 読戻し済みの全ページと現在の3表を、独立した期待値と照合する。
+ * 照合のためページ領域を再利用し、読戻し状態を破棄する。 */
+bool ts_readout_verify(TsReadout *s, const EcuTable2 *maps,
+                       const uint8_t *expected, size_t size);
 /* 完結した要求1件を渡す。戻り値は応答バイト数。0なら何も送信しない。
  * 識別は設定前も可能。再識別で以前のページを破棄する。
  * 受信の区切り、送信中の領域管理、運転状態による許可は呼出し側が担当。 */

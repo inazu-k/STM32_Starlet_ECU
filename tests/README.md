@@ -56,17 +56,21 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全12件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く10件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全13件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く11件になる。
 
 ```sh
 bash tools/check.sh
-ctest --test-dir build/check-host -R '^ts_(readout|ini|uart|uart_ini)$' --output-on-failure
+ctest --test-dir build/check-host -R '^ts_(readout|edit|ini|uart|uart_ini)$' --output-on-failure
 ```
 
 - [ts_readout_test.c](ts_readout_test.c) は起動直後、編集時、誤ったページ、短い要求、容量不足、寸法不一致、2バイトの長さとオフセット、両バイト順、切断、再識別を確認する。分割中にRAMを2回切り替えて同じ面を再利用し、旧値を読み終えてから新値を取得できることも検証する。
 - [ts_ini_test.py](ts_ini_test.py) は [ts_host.ini](ts_host.ini) の定義から要求を組み立て、ホスト試験実行ファイルの `--stdio` にバイナリで渡す。32バイトと7バイトの分割で同じ108バイトを読み、独立した各軸、単位、セル順、負の進角と端数を照合する。試験データを車両の校正値には使用しない。
 - ホスト例では `49 44` に対し `Starlet HOST RO 1`、続く `4D 31 00 00 00 04` に対し `42 C8 00 00`（VEの先頭回転数100 rpm）が返る。実アプリでの.ini受理、シリアル接続、実時間動作は別途検証する。
 - [ts_uart_test.c](ts_uart_test.c) はUSART2のレジスタと時刻を模擬し、分割・連続受信、送信中の入力、時刻周回、期限切れ、過負荷、エラー、再識別を確認する。`ts_uart_ini` は同じ.iniでこの割込み経路の応答も照合する。
+
+### 停止中の編集・変更取消（ホスト）
+
+[ts_edit_test.c](ts_edit_test.c) は実際の同期サービスとRAM管理に模擬NE入力を与え、確定済み3表を準備する。独立した軸、セルの部分更新、同値再送、元の値への復帰、明示取消と再編集を検証する。分割読戻しの欠落・重複、照合不一致、読戻し後の作業RAMの変化、期限切れ、通信異常、再識別、回転再開、切替直前の入力・欠落で旧設定が残ることも確認する。試験の期限は実機用設定ではない。
 
 ### NUCLEOでの読出し確認（手動・未実施）
 

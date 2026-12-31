@@ -35,7 +35,14 @@ void ts_readout_reset(TsReadout *s)
 {
     if (!s) return;
     s->identified = false;
+    ts_readout_invalidate(s);
+}
+
+void ts_readout_invalidate(TsReadout *s)
+{
+    if (!s) return;
     s->captured = false;
+    s->read_until = 0;
 }
 
 static uint16_t get_u16(const uint8_t *src, bool little)
@@ -72,6 +79,18 @@ static bool capture(TsReadout *s, const EcuTable2 *maps)
     return true;
 }
 
+bool ts_readout_verify(TsReadout *s, const EcuTable2 *maps,
+                       const uint8_t *expected, size_t size)
+{
+    if (!s) return false;
+    bool complete = s->identified && s->captured && s->read_until == s->page_size;
+    ts_readout_invalidate(s);
+    /* 読戻し後に有効範囲内の別の値へ変化した場合も拒否する。 */
+    return complete && expected && expected != s->page && size == s->page_size &&
+           !memcmp(expected, s->page, size) && capture(s, maps) &&
+           !memcmp(expected, s->page, size);
+}
+
 size_t ts_readout_reply(TsReadout *s, const EcuMapStore *store,
                         const uint8_t *request, size_t length,
                         uint8_t *reply, size_t capacity)
@@ -105,7 +124,11 @@ size_t ts_readout_reply_tables(TsReadout *s, const EcuTable2 *maps,
     if (!s->captured) {
         if (!capture(s, maps)) return 0;
         s->captured = true;
+        s->read_until = 0;
     }
     memcpy(reply, s->page + offset, count);
+    /* 重複要求は二重に数えず、飛び越した範囲は再読出しを要する。 */
+    if (offset <= s->read_until && offset + count > s->read_until)
+        s->read_until = offset + count;
     return count;
 }

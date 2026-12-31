@@ -87,6 +87,52 @@ bool ecu_maps_stage(EcuMapStore *s, EcuMapPermit permit, EcuMapKind kind,
     return true;
 }
 
+const EcuTable2 *ecu_maps_working(EcuMapStore *s, EcuMapPermit permit)
+{
+    if (!s || !s->configured || !s->editing) return NULL;
+    if (!allowed(s, permit)) {
+        ecu_maps_abort(s);
+        return NULL;
+    }
+    return s->banks[1U - s->active];
+}
+
+bool ecu_maps_patch(EcuMapStore *s, EcuMapPermit permit, EcuMapKind kind,
+                    EcuMapPart part, size_t first, const float *data, size_t count)
+{
+    const EcuTable2 *work = ecu_maps_working(s, permit);
+    if (!work || (unsigned)kind >= ECU_MAP_COUNT || !data || !count) goto reject;
+
+    EcuTable2 table = work[kind];
+    size_t start, length;
+    switch (part) {
+    case ECU_MAP_X:     start = 0; length = table.nx; break;
+    case ECU_MAP_Y:     start = table.nx; length = table.ny; break;
+    case ECU_MAP_CELLS: start = table.nx + table.ny; length = table.nx * table.ny; break;
+    default: goto reject;
+    }
+    if (first >= length || count > length - first) goto reject;
+
+    /* 各領域の寸法積とRAM容量はinitで検証済み。書換えは非使用面に限定。 */
+    float *base = s->ram + s->offset[kind];
+    float *dst = base + (1U - s->active) * s->bank_size;
+    memmove(dst + start + first, data, count * sizeof *data);
+    if (!ecu_map_validate(kind, table, table.nx, table.ny, table.nx * table.ny))
+        goto reject;
+
+    /* 同値の再送や手動で元に戻した場合は差分を残さない。 */
+    size_t bytes = (s->offset[kind + 1] - s->offset[kind]) * sizeof *dst;
+    if (memcmp(dst, base + s->active * s->bank_size, bytes))
+        s->written |= 1U << kind;
+    else
+        s->written &= ~(1U << kind);
+    return ecu_maps_working(s, permit) != NULL;
+
+reject:
+    ecu_maps_abort(s);
+    return false;
+}
+
 bool ecu_maps_commit(EcuMapStore *s, EcuMapPermit permit)
 {
     if (!s || !s->editing) return false;

@@ -36,6 +36,14 @@ bool ecu_maps_begin(EcuMapStore *store, EcuMapPermit permit);
  * countは実際のfloat要素数。通信上の形式は規定しない。失敗時は編集を破棄。 */
 bool ecu_maps_stage(EcuMapStore *store, EcuMapPermit permit, EcuMapKind kind,
                     const float *data, size_t count);
+/* 既存設定の部分編集。firstとcountは指定領域内のfloat要素単位。
+ * セルは y * nx + x の順。範囲・表の基本条件に違反した場合は編集全体を破棄。 */
+typedef enum { ECU_MAP_X, ECU_MAP_Y, ECU_MAP_CELLS } EcuMapPart;
+bool ecu_maps_patch(EcuMapStore *store, EcuMapPermit permit, EcuMapKind kind,
+                    EcuMapPart part, size_t first, const float *data, size_t count);
+/* 確定表から開始した編集に限り、許可を再確認して作業中の全3表を返す。
+ * 失効時は取消。返却先は次の操作までのみ参照可。 */
+const EcuTable2 *ecu_maps_working(EcuMapStore *store, EcuMapPermit permit);
 /* 全表の基本検証と停止再確認に成功した場合のみRAMを一括切替する。
  * Flashへの保存や実出力許可は行わない。失敗時は編集を破棄する。 */
 bool ecu_maps_commit(EcuMapStore *store, EcuMapPermit permit);
