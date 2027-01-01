@@ -73,22 +73,30 @@ static bool valid(const TsStorage *st, const EcuMapStore *s, unsigned slot, uint
 
 enum { NO_RECORD = -1, AMBIGUOUS = -2 };
 
-static int latest(const TsStorage *st, const EcuMapStore *s)
+static int latest(const TsStorage *st, const EcuMapStore *s, unsigned *valid_slots)
 {
     bool a = valid(st, s, 0, COMPLETE), b = valid(st, s, 1, COMPLETE);
+    if (valid_slots) *valid_slots = (a ? 1U : 0U) | (b ? 2U : 0U);
     if (!a) return b ? 1 : NO_RECORD;
     if (!b) return 0;
     if (st->record[0].generation == st->record[1].generation) return AMBIGUOUS;
     return st->record[1].generation > st->record[0].generation ? 1 : 0;
 }
 
-uint32_t ts_storage_restore(const TsStorage *st, EcuMapStore *s)
+TsRestoreReport ts_storage_restore_report(const TsStorage *st, EcuMapStore *s)
 {
-    if (!storage_ok(st, s) || s->configured || s->editing) return 0;
-    int slot = latest(st, s);
-    if (slot < 0) return 0;
+    TsRestoreReport report = {.status = TS_RESTORE_INVALID};
+    if (!storage_ok(st, s) || s->configured || s->editing) return report;
+    int slot = latest(st, s, &report.valid_slots);
+    if (slot < 0) {
+        report.status = slot == AMBIGUOUS ? TS_RESTORE_AMBIGUOUS : TS_RESTORE_NO_VALID;
+        return report;
+    }
     memcpy(s->ram, st->values[slot], s->bank_size * sizeof(float));
-    if (checksum(&st->record[slot], s->ram) != st->record[slot].crc32) return 0;
+    if (checksum(&st->record[slot], s->ram) != st->record[slot].crc32) {
+        report.status = TS_RESTORE_VERIFY_FAILED;
+        return report;
+    }
 
     /* 起動直後のみ公開。NE未取得を停止扱いにせず、編集許可は与えない。 */
     EngineSyncService *sync = s->sync;
@@ -101,7 +109,14 @@ uint32_t ts_storage_restore(const TsStorage *st, EcuMapStore *s)
         s->configured = true;
     }
     p.leave(p.context, key);
-    return ok ? st->record[slot].generation : 0;
+    report.status = ok ? TS_RESTORE_OK : TS_RESTORE_NOT_QUIET;
+    if (ok) report.generation = st->record[slot].generation;
+    return report;
+}
+
+uint32_t ts_storage_restore(const TsStorage *st, EcuMapStore *s)
+{
+    return ts_storage_restore_report(st, s).generation;
 }
 
 static const float *working_data(const EcuMapStore *s)
@@ -127,7 +142,7 @@ bool ts_burn_begin(TsBurn *b, TsStorage *st, TsEdit *edit,
         !ts_readout_verify(edit->reader, ecu_maps_working(s, ctx.permit), expected, size))
         goto reject;
 
-    int previous = latest(st, s);
+    int previous = latest(st, s, NULL);
     if (previous == AMBIGUOUS) goto reject;
     const float *data = working_data(s);
     bool same = previous >= 0 &&

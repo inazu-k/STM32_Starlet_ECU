@@ -24,6 +24,21 @@ typedef struct {
  * 成功時は世代番号、失敗時は0。復元は出力許可や停止確認を意味しない。 */
 uint32_t ts_storage_restore(const TsStorage *storage, EcuMapStore *store);
 
+/* 復元時に検出した状態。起動番号の発行可否とは独立して判定する。 */
+typedef enum {
+    TS_RESTORE_INVALID, TS_RESTORE_NO_VALID, TS_RESTORE_AMBIGUOUS,
+    TS_RESTORE_VERIFY_FAILED, TS_RESTORE_NOT_QUIET, TS_RESTORE_OK
+} TsRestoreStatus;
+
+typedef struct {
+    TsRestoreStatus status;
+    uint32_t generation;  /* 復元できなければ0 */
+    unsigned valid_slots; /* 検証を通った記録のビット集合。下位から領域0、1 */
+} TsRestoreReport;
+
+/* ts_storage_restoreの詳細版。初期化時にどちらか一方だけを呼ぶ。 */
+TsRestoreReport ts_storage_restore_report(const TsStorage *storage, EcuMapStore *store);
+
 typedef enum {
     TS_BURN_IDLE, TS_BURN_ERASE, TS_BURN_HEADER, TS_BURN_DATA,
     TS_BURN_CRC, TS_BURN_VERIFY, TS_BURN_FINISH

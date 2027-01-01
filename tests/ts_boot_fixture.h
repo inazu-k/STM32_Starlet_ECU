@@ -41,7 +41,7 @@ static void seed(Bench *b)
     save(b, 1);
 }
 
-static void restore(Bench *b, uint32_t *ref, uint32_t generation)
+static TsRestoreReport restore(Bench *b, uint32_t *ref, uint32_t generation)
 {
     Fixture *f = &b->f;
     *ref = 0;
@@ -49,17 +49,19 @@ static void restore(Bench *b, uint32_t *ref, uint32_t generation)
     assert(ecu_maps_init_supervised(&f->store, &f->sync, profile.shapes, f->ram,
                                     2 * WORDS, 100, (EcuInterlockClock){reference, ref, 10}));
     assert(ts_readout_init(&f->reader, &profile, f->page, PAGE));
-    assert(ts_storage_restore(&b->media, &f->store) == generation);
+    TsRestoreReport report = ts_storage_restore_report(&b->media, &f->store);
+    assert(report.generation == generation);
     assert(ecu_maps_restart_interlock(&f->store) == 1);
+    return report;
 }
 
 /* 診断用の全ページを実際に分割読出しし、保存した軸とセルの全バイトを照合。 */
-static void diagnostic(Bench *b, uint32_t generation)
+static TsRestoreReport diagnostic(Bench *b, uint32_t generation)
 {
     Fixture *f = &b->f;
     uint32_t ref;
     assert(f->sync.initialized && f->sync.boot_read_only && !f->sync.boot_id);
-    restore(b, &ref, generation);
+    TsRestoreReport report = restore(b, &ref, generation);
     assert(!ecu_maps_active(&f->store));
     assert(!query_id(f, 1) && query_id(f, 0));
     uint8_t page[PAGE] = {0};
@@ -86,10 +88,11 @@ static void diagnostic(Bench *b, uint32_t generation)
     assert(!ts_burn_begin(&b->burn, &b->media, &f->edit, ready, true, page, PAGE));
     assert(!ecu_maps_active(&f->store));
     boot(b, generation, generation ? b->slots[generation - 1] : NULL);
+    return report;
 }
 
 /* 正常に再起動できたら再識別、別の変更、保存と次の復元まで確認。 */
-static void recover(Bench *b, uint32_t id)
+static inline void recover(Bench *b, uint32_t id)
 {
     Fixture *f = &b->f;
     uint32_t ref;
