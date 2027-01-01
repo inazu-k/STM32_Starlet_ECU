@@ -21,6 +21,14 @@ typedef struct {
     uint32_t observed_tick, sequence;
 } EcuInterlockSample;
 
+/* ホスト評価用。NEとは独立した時計を同期サービスの排他内で読み取る。
+ * nowは待ちや排他の再取得を行わない。上限は独立時計のtick単位。 */
+typedef struct {
+    uint32_t (*now)(void *context);
+    void *context;
+    uint32_t stall_ticks;
+} EcuInterlockClock;
+
 /* main専用。以下の内部状態と貸し出したRAMを呼出し側から変更しない。 */
 typedef struct {
     EngineSyncService *sync;
@@ -37,6 +45,11 @@ typedef struct {
         uint32_t valid_ticks;
         SyncSampleWindow window;
     } interlock;
+    struct {
+        EcuInterlockClock clock;
+        uint32_t generation, ne_tick, reference_tick;
+        bool clock_fault;
+    } watch;
 } EcuMapStore;
 
 /* 初期化済み同期サービスと専用float配列を登録する。寸法は信頼済みの
@@ -50,10 +63,22 @@ bool ecu_maps_init_guarded(EcuMapStore *store, EngineSyncService *sync,
 bool ecu_maps_init_timed(EcuMapStore *store, EngineSyncService *sync,
                          const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count,
                          uint32_t valid_ticks);
+/* 報告元の再起動とNE時計停止を監視するホスト評価用。 */
+bool ecu_maps_init_supervised(EcuMapStore *store, EngineSyncService *sync,
+                              const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count,
+                              uint32_t valid_ticks, EcuInterlockClock clock);
+/* 信頼したECU側から初回・再起動時に呼び、発行した世代を観測元に渡す。
+ * 0は発行失敗。報告の内容から再起動を推測しない。 */
+uint32_t ecu_maps_restart_interlock(EcuMapStore *store);
+/* 識別時の世代を編集開始時と照合する。無効時は0。 */
+uint32_t ecu_maps_interlock_generation(const EcuMapStore *store);
+/* 観測時の世代を使用し、再送時や受信時には付け直さない。 */
+bool ecu_maps_report_generation(EcuMapStore *store, uint32_t generation,
+                                EcuInterlockSample sample);
 /* 初期化後と各変化時に加え、期限前にも全条件を再観測する。
  * trueは報告の受理を示す。編集・保存許可は別途判定する。 */
 bool ecu_maps_report_interlock_sample(EcuMapStore *store, EcuInterlockSample sample);
-/* 待機中も有効期間より短い間隔で呼ぶ。期限は延長しない。 */
+/* 待機中も有効期間および時計停止上限より短い間隔で呼ぶ。期限は延長しない。 */
 void ecu_maps_poll_interlock(EcuMapStore *store);
 /* 初期化後と条件の変化ごとに最新の全条件を通知する。未確認はfalse。
  * 同期サービスの排他外から呼ぶ。未通知の変化は検出できない。 */

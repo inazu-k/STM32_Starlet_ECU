@@ -28,6 +28,12 @@ bool ts_edit_begin(TsEdit *e, EcuMapStore *store, TsReadout *reader,
         if (maps[i].nx != shape.nx || maps[i].ny != shape.ny) return false;
     }
     if (!ecu_maps_begin(store, ctx.permit)) return false;
+    /* 編集開始までに監視元が再起動していれば、旧識別を使用しない。 */
+    if (reader->interlock_generation != ecu_maps_interlock_generation(store)) {
+        ecu_maps_abort(store);
+        ts_readout_reset(reader);
+        return false;
+    }
     *e = (TsEdit){store, reader, ctx.now_ms, idle_ms};
     ts_readout_invalidate(reader);
     return ts_edit_poll(e, ctx);
@@ -75,8 +81,9 @@ size_t ts_edit_read(TsEdit *e, TsEditContext ctx, const uint8_t *request,
     TsReadout *reader = e->reader;
     const TsReadProfile *p = reader->profile;
     if (request && length == p->query_size && !memcmp(request, p->query, length)) {
+        EcuMapStore *store = e->store;
         ts_edit_cancel(e);
-        return ts_readout_reply(reader, NULL, request, length, reply, capacity);
+        return ts_readout_reply(reader, store, request, length, reply, capacity);
     }
     size_t n = ts_readout_reply_tables(reader, work, request, length, reply, capacity);
     if (!n || !ts_edit_poll(e, ctx)) {

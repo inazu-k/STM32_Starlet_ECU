@@ -25,6 +25,13 @@ static void expire_rotation(EngineSyncService *s, uint32_t now)
         set_rotation(s, SYNC_ROTATION_EXPIRED);
 }
 
+void engine_sync_service_expire_rotation_locked(EngineSyncService *s, uint32_t now)
+{
+    if (!s || !s->initialized || !s->rotation_valid_ticks) return;
+    set_rotation(s, SYNC_ROTATION_EXPIRED);
+    if (s->samples.enabled) s->samples.window.after_tick = now;
+}
+
 static void clear_quiet(EngineSyncService *s)
 {
     s->input_quiet = false;

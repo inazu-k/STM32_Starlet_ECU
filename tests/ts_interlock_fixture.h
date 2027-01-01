@@ -12,7 +12,8 @@ static const char *stages[] = {
 };
 
 /* 回転中にNEが途絶え、独立監視が新しい時刻・連番で停止を誤報し続ける。 */
-static void setup_false_stop(Bench *b, bool guarded, uint32_t valid_ticks, uint32_t origin)
+static void setup_monitors(Bench *b, bool guarded, uint32_t valid_ticks, uint32_t origin,
+                           const EcuInterlockClock *clock)
 {
     setup(b);
     save(b, 0);
@@ -22,7 +23,10 @@ static void setup_false_stop(Bench *b, bool guarded, uint32_t valid_ticks, uint3
     SyncPlatform platform = {enter,leave,now,f};
     assert(engine_sync_service_init_sampled(&f->sync, (SyncConfig){100,2000,3000},
                                              platform, (SyncChecks){0}, 1000));
-    if (valid_ticks)
+    if (clock)
+        assert(ecu_maps_init_supervised(&f->store, &f->sync, profile.shapes, f->ram, 2 * WORDS,
+                                        valid_ticks, *clock));
+    else if (valid_ticks)
         assert(ecu_maps_init_timed(&f->store, &f->sync, profile.shapes, f->ram, 2 * WORDS,
                                     valid_ticks));
     else if (guarded)
@@ -45,6 +49,11 @@ static void setup_false_stop(Bench *b, bool guarded, uint32_t valid_ticks, uint3
         assert(engine_sync_service_report_sample(&f->sync, stopped) == SYNC_ROTATION_STOPPED);
     }
     if (guarded) assert(!begin(f, ready)); /* 初回の外部報告前 */
+}
+
+static inline void setup_false_stop(Bench *b, bool guarded, uint32_t valid_ticks, uint32_t origin)
+{
+    setup_monitors(b, guarded, valid_ticks, origin, NULL);
 }
 
 static void prepare_stage(Bench *b, Stage stage, uint8_t *page)

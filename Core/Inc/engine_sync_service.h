@@ -104,6 +104,8 @@ bool engine_sync_service_rotation_allows_locked(EngineSyncService *service, uint
 /* 複数の監視期限を同時に確認する場合は、同じ排他内で読んだ現在時刻を渡す。 */
 bool engine_sync_service_rotation_allows_at_locked(EngineSyncService *service, uint32_t epoch,
                                                    uint32_t now);
+/* 時刻の信頼性を失った場合に同じ排他内で回転報告を失効させる。 */
+void engine_sync_service_expire_rotation_locked(EngineSyncService *service, uint32_t now);
 /* Single producer ISR only; never call from a second/nested producer. */
 void engine_sync_service_push_isr(EngineSyncService *service, uint32_t tick,
                                   bool g1, bool g2);

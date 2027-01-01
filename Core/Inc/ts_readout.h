@@ -21,6 +21,7 @@ typedef struct {
     uint8_t *page;
     size_t page_size;
     size_t read_until; /* 現在の複製から先頭より連続して応答したバイト数 */
+    uint32_t interlock_generation; /* 識別時の外部監視世代。通信には含めない。 */
     bool identified, captured;
 } TsReadout;
 

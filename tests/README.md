@@ -298,6 +298,32 @@ ctest --test-dir build/sync-host -R "^ts_interlock_time$" --output-on-failure
 
 拒否した270件すべてで確定済み3表と旧世代の復元を検査する。失効した編集は再開できず、新しい許可と再識別後には改めて旧世代から編集して別の変更を保存できることを確認する。CSV以外にも、始動防止の解除と復帰、初期化時の境界、報告形式の混用、待機中の定期監視と32 bit時計の一周を検査する。報告元が誤った許可に新しい観測情報を付け続ける故障は検出できない。
 
+<a id="interlock-restart"></a>
+### 外部監視の再起動と時計停止
+
+```sh
+ctest --test-dir build/sync-host -R "^ts_interlock_restart$" --output-on-failure
+./build/sync-host/ts_interlock_restart_tests --csv > build/sync-host/interlock-restart.csv
+```
+
+[試験コード](ts_interlock_restart_test.c)は、NE断後の停止誤報を模擬して、外部許可の期限管理と[監視世代・独立時計の追加](../Docs_design/ECU_Software_Design.md#610-外部監視の再起動と時計停止)を比較する。NE時計で外部許可100 tick、回転報告1,000 tick、独立時計でNE時計の進行確認上限10 tickとする。すべてホスト試験用の値。
+
+- `stage` は[共通の12段階](ts_interlock_fixture.h)、`scenario` は下表の条件。`wrap_profile` はNE時計と独立時計の初期値（0はともに0、1はそれぞれUINT32_MAX−5,302とUINT32_MAX−4）。
+- `timed_accepted` は従来の期限管理、`supervised_accepted` は世代・時計監視を併用した場合の結果。1は該当する操作が通ったことを示し、途中の操作も含む。
+- `normal_wrap` と `reset_wrap` は連番がともにUINT32_MAXから0に進む。後者のみECU側から再起動を通知する。`reset` は42から0へのリセット。従来方式には再起動通知も独立時計も与えない。
+
+| 条件 | 試行数 | 期限管理で通過 | 世代・時計監視で通過 |
+|---|---:|---:|---:|
+| 正常な周回と独立時計9 tickの待機（`normal_wrap`、`short_pause`） | 48 | 48 | 48 |
+| 再起動と連番リセット、初回報告待ち（`reset`、`reset_wrap`、`no_report`） | 72 | 48 | 0 |
+| 再起動前の報告が新報告の前後に到着（`in_flight`、`old_after_new`） | 48 | 24 | 0 |
+| NE時計停止・確認間隔の超過・停止検出後の時計再開（`stalled`、`poll_gap`、`resumed`） | 72 | 72 | 0 |
+| RAM面・模擬完了印の公開直前に再起動または時計停止（`late_restart`、`late_stall`） | 8 | 8 | 0 |
+
+世代・時計監視で拒否した200件は確定RAMの3表と前世代の復元を照合し、新しい許可と再識別後に別の変更を保存する。時計異常では独立回転監視の停止報告も改めて要求する。
+
+CSV外では世代番号の飽和、未知の世代、旧形式の混用、時計の逆行、異常中の回転報告、編集中の再識別を確認する。両時計を固定したまま100回監視しても異常は検出されず、模擬保存が成立する限界例も残す。時計の物理的な独立性、監視元の再起動を知らせる実機経路、ECU全体の電源再投入にまたがる世代管理は未検証。
+
 ### 500 rpmでの方式切替と判定遅れ
 
 [engine_threshold_test.c](engine_threshold_test.c)は499・500・501 rpm一定と、480→500、520→500、499↔501、480↔520 rpmの9条件。49番目（0始まり）から速度を切り替える。取得時刻のジッタなし1回と±5・±20 µs各16回で計297試行。各入力を4方式で判定し、同期成立直後の25～120番を比較する。現行方式は統合シミュレーションの実際の噴射方式とも照合し、他の3方式は回転状態の判定だけを比較する。
@@ -344,7 +370,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全28件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く26件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全29件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く27件になる。
 
 ```sh
 bash tools/check.sh

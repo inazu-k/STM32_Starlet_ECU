@@ -35,6 +35,7 @@ void ts_readout_reset(TsReadout *s)
 {
     if (!s) return;
     s->identified = false;
+    s->interlock_generation = 0;
     ts_readout_invalidate(s);
 }
 
@@ -91,17 +92,9 @@ bool ts_readout_verify(TsReadout *s, const EcuTable2 *maps,
            !memcmp(expected, s->page, size);
 }
 
-size_t ts_readout_reply(TsReadout *s, const EcuMapStore *store,
-                        const uint8_t *request, size_t length,
-                        uint8_t *reply, size_t capacity)
-{
-    const EcuTable2 *maps = store && !store->editing ? ecu_maps_active(store) : NULL;
-    return ts_readout_reply_tables(s, maps, request, length, reply, capacity);
-}
-
-size_t ts_readout_reply_tables(TsReadout *s, const EcuTable2 *maps,
-                               const uint8_t *request, size_t length,
-                               uint8_t *reply, size_t capacity)
+static size_t reply_tables(TsReadout *s, const EcuMapStore *store, const EcuTable2 *maps,
+                           const uint8_t *request, size_t length,
+                           uint8_t *reply, size_t capacity)
 {
     if (!s || !s->profile || !request || !reply) return 0;
     const TsReadProfile *p = s->profile;
@@ -110,6 +103,7 @@ size_t ts_readout_reply_tables(TsReadout *s, const EcuTable2 *maps,
         size_t n = strlen(p->signature);
         if (n > capacity) return 0;
         memcpy(reply, p->signature, n);
+        s->interlock_generation = ecu_maps_interlock_generation(store);
         s->identified = true;
         return n;
     }
@@ -131,4 +125,19 @@ size_t ts_readout_reply_tables(TsReadout *s, const EcuTable2 *maps,
     if (offset <= s->read_until && offset + count > s->read_until)
         s->read_until = offset + count;
     return count;
+}
+
+size_t ts_readout_reply(TsReadout *s, const EcuMapStore *store,
+                        const uint8_t *request, size_t length,
+                        uint8_t *reply, size_t capacity)
+{
+    const EcuTable2 *maps = store && !store->editing ? ecu_maps_active(store) : NULL;
+    return reply_tables(s, store, maps, request, length, reply, capacity);
+}
+
+size_t ts_readout_reply_tables(TsReadout *s, const EcuTable2 *maps,
+                               const uint8_t *request, size_t length,
+                               uint8_t *reply, size_t capacity)
+{
+    return reply_tables(s, NULL, maps, request, length, reply, capacity);
 }
