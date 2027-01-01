@@ -32,9 +32,60 @@ bool ecu_maps_init(EcuMapStore *s, EngineSyncService *sync,
     return true;
 }
 
+bool ecu_maps_init_guarded(EcuMapStore *s, EngineSyncService *sync,
+                           const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count)
+{
+    if (!ecu_maps_init(s, sync, shapes, ram, count)) return false;
+    s->interlock.enabled = true;
+    return true;
+}
+
+static bool permitted(EcuMapPermit permit)
+{
+    return permit.monitoring_ok && permit.outputs_off && permit.reservations_clear;
+}
+
+void ecu_maps_report_interlock(EcuMapStore *s, EcuMapPermit permit, bool start_inhibited)
+{
+    if (!s || !s->interlock.enabled) return;
+    SyncPlatform p = s->sync->platform;
+    uint32_t key = p.enter(p.context);
+    s->interlock.permit_ok = permitted(permit);
+    s->interlock.start_inhibited = start_inhibited;
+    /* 操作の間に復帰しても、進行中の編集・保存の失効を取り消さない。 */
+    if (!s->interlock.permit_ok || (s->interlock.saving && !start_inhibited))
+        s->interlock.lost = true;
+    p.leave(p.context, key);
+}
+
+static bool interlock_ok_locked(const EcuMapStore *s)
+{
+    return !s->interlock.enabled ||
+           (s->interlock.permit_ok && !s->interlock.lost &&
+            (!s->interlock.saving || s->interlock.start_inhibited));
+}
+
+bool ecu_maps_arm_save(EcuMapStore *s)
+{
+    if (!s || !s->editing) return false;
+    if (!s->interlock.enabled) return true;
+    SyncPlatform p = s->sync->platform;
+    uint32_t key = p.enter(p.context);
+    bool ok = !s->interlock.saving && s->interlock.start_inhibited && interlock_ok_locked(s);
+    if (ok) s->interlock.saving = true;
+    p.leave(p.context, key);
+    return ok;
+}
+
 void ecu_maps_abort(EcuMapStore *s)
 {
     if (!s) return;
+    if (s->interlock.enabled) {
+        SyncPlatform p = s->sync->platform;
+        uint32_t key = p.enter(p.context);
+        s->interlock.saving = false;
+        p.leave(p.context, key);
+    }
     s->editing = false;
     s->written = 0;
 }
@@ -42,8 +93,16 @@ void ecu_maps_abort(EcuMapStore *s)
 /* 同じ停止期間内であることを確認する。停止回数飽和後は再始動を識別できない。 */
 static bool allowed(EcuMapStore *s, EcuMapPermit permit)
 {
-    if (!s->sync || !permit.monitoring_ok || !permit.outputs_off ||
-        !permit.reservations_clear) return false;
+    if (!s->sync || !permitted(permit)) return false;
+    if (s->interlock.enabled) {
+        SyncPlatform p = s->sync->platform;
+        uint32_t key = p.enter(p.context);
+        /* 新しい編集だけが過去の失効を解除できる。初回報告前は許可しない。 */
+        if (!s->editing && s->interlock.permit_ok) s->interlock.lost = false;
+        bool ok = interlock_ok_locked(s);
+        p.leave(p.context, key);
+        if (!ok) return false;
+    }
     SyncStatus status = engine_sync_service_get_status(s->sync);
     if (!status.core.configured || status.core.have_ne || status.core.fault != SYNC_TIMEOUT ||
         !status.input_quiet || !status.stops || status.stops == UINT32_MAX)
@@ -156,11 +215,13 @@ bool ecu_maps_commit_marked(EcuMapStore *s, EcuMapPermit permit,
         ok = ecu_map_validate((EcuMapKind)i, t, t.nx, t.ny, t.nx * t.ny);
     }
     if (ok) {
-        /* 表の走査中に変化し得るNE入力・取得欠落・独立監視とその期限を
+        /* 表の走査中に変化し得る外部条件・NE入力・取得欠落・独立監視とその期限を
          * RAM面と保存完了印の公開直前に同じ排他区間で再確認する。 */
         SyncPlatform p = s->sync->platform;
         uint32_t key = p.enter(p.context);
-        ok = s->sync->count == 0 && !s->sync->loss_pending &&
+        ok = interlock_ok_locked(s) &&
+             (!s->interlock.enabled || s->interlock.saving == (marker != NULL)) &&
+             s->sync->count == 0 && !s->sync->loss_pending &&
              engine_sync_service_rotation_allows_locked(s->sync, s->rotation_epoch);
         if (ok) {
             if (marker && *marker != value) *marker = value;

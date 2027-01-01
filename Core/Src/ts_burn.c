@@ -122,7 +122,8 @@ bool ts_burn_begin(TsBurn *b, TsStorage *st, TsEdit *edit,
 {
     if (!b || b->phase != TS_BURN_IDLE || !edit) return false;
     EcuMapStore *s = edit->store;
-    if (!start_inhibited || !storage_ok(st, s) || !ts_edit_poll(edit, ctx) ||
+    if (!start_inhibited || !storage_ok(st, s) || !ecu_maps_arm_save(s) ||
+        !ts_edit_poll(edit, ctx) ||
         !ts_readout_verify(edit->reader, ecu_maps_working(s, ctx.permit), expected, size))
         goto reject;
 

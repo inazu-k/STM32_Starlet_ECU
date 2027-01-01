@@ -24,12 +24,24 @@ typedef struct {
     unsigned active, written;
     uint32_t stop_id, capture_generation, rotation_epoch;
     bool configured, editing;
+    /* 外部条件の報告と確定直前の照合は同期サービスの排他で保護する。 */
+    struct {
+        bool enabled, permit_ok, start_inhibited, lost, saving;
+    } interlock;
 } EcuMapStore;
 
 /* 初期化済み同期サービスと専用float配列を登録する。寸法は信頼済みの
  * 構成から与える。countは全RAMの要素数。成功しても初回確定まで有効表なし。 */
 bool ecu_maps_init(EcuMapStore *store, EngineSyncService *sync,
                    const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count);
+/* ホスト評価用。操作時の許可に加え、外部条件の報告を必須にする。 */
+bool ecu_maps_init_guarded(EcuMapStore *store, EngineSyncService *sync,
+                           const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count);
+/* 初期化後と条件の変化ごとに最新の全条件を通知する。未確認はfalse。
+ * 同期サービスの排他外から呼ぶ。未通知の変化は検出できない。 */
+void ecu_maps_report_interlock(EcuMapStore *store, EcuMapPermit permit, bool start_inhibited);
+/* 保存モデル専用。保存開始時から始動防止の解除も失効対象にする。 */
+bool ecu_maps_arm_save(EcuMapStore *store);
 /* 停止とNE無入力を確認し、確定値があれば作業領域へ複製する。
  * 無入力の確認には同期サービスの定期実行が必要。独立監視が有効なら
  * 同じ停止期間内の有効な停止報告も必須。外部許可は別途確認する。 */
