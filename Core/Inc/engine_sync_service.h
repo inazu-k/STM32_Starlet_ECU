@@ -34,10 +34,18 @@ typedef enum {
     SYNC_ROTATION_FAULT, SYNC_ROTATION_EXPIRED, SYNC_ROTATION_DISABLED
 } SyncRotation;
 
+/* 観測元の時刻と連番。再送時に採番し直さない。通信上の形式は規定しない。 */
+typedef struct {
+    SyncRotation state;
+    uint32_t observed_tick;
+    uint32_t sequence;
+} SyncRotationSample;
+
 typedef struct {
     EngineSync core;
     SyncRotation rotation;
     uint32_t rotation_epoch; /* 停止報告の失効回数。飽和時は編集禁止。 */
+    bool rotation_motion_seen; /* 時刻付き監視で今回の運転中に回転を確認済み */
     uint32_t dropped_events;
     uint32_t recoveries;
     uint32_t stops;
@@ -61,6 +69,10 @@ typedef struct {
     uint32_t generation, recoveries, stops, sync_losses;
     uint32_t rotation_valid_ticks, rotation_tick, rotation_epoch;
     SyncRotation rotation;
+    struct {
+        uint32_t sequence, after_tick;
+        bool enabled, have_sequence, motion_seen, stopped_early;
+    } samples;
     bool input_quiet; /* 空キューでの時刻確認後にのみ成立 */
     bool initialized;
 } EngineSyncService;
@@ -74,6 +86,15 @@ bool engine_sync_service_init_checked(EngineSyncService *service, SyncConfig con
 bool engine_sync_service_init_monitored(EngineSyncService *service, SyncConfig config,
                                         SyncPlatform platform, SyncChecks checks,
                                         uint32_t valid_ticks);
+/* 観測時刻・連番と直前の運転中の回転確認を必須にするホスト評価用。
+ * 有効期間はNE時計の1～INT32_MAX tick。従来の報告APIとの混用は不可。 */
+bool engine_sync_service_init_sampled(EngineSyncService *service, SyncConfig config,
+                                      SyncPlatform platform, SyncChecks checks,
+                                      uint32_t valid_ticks);
+/* mainで同期処理と直列に呼ぶ。観測時刻はNEと同じ時計、連番は観測ごとに+1。
+ * 戻り値は処理後の監視状態。停止報告だけでは編集許可にならない。 */
+SyncRotation engine_sync_service_report_sample(EngineSyncService *service,
+                                               SyncRotationSample sample);
 /* 最新の独立観測を取得した時だけ呼ぶ。保存済みの値を再送して期限を延長しない。
  * 報告とNE入力を同じplatformの排他で保護する。状態不明・異常も必ず通知する。 */
 void engine_sync_service_report_rotation(EngineSyncService *service, SyncRotation state);

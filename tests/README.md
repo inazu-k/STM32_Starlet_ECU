@@ -224,6 +224,31 @@ ctest --test-dir build/sync-host -R "^ts_rotation$" --output-on-failure
 - 最終の排他区間に入る直前にも一時回転または期限切れを挿入し、RAM切替と保存を拒否する。新たな停止報告と再識別後は別の編集を保存できる。
 - 実車の独立信号、ピン、通信、Flash処理、実出力は試験対象外。ボードの既存初期化ではこの監視を有効にしない。
 
+<a id="rotation-sample"></a>
+### 停止報告の遅延・再送・固着
+
+```sh
+ctest --test-dir build/sync-host -R "^ts_rotation_sample$" --output-on-failure
+./build/sync-host/ts_rotation_sample_tests --csv > build/sync-host/rotation-sample.csv
+```
+
+[試験コード](ts_rotation_sample_test.c)は、NEと独立監視の報告を模擬し、外部許可条件が成立した場合のRAM編集開始を比較する。模擬時計は1 MHz、NE停止期限は3,000 tick、報告の有効期間は1,000 tick。実機の設定値は未決。
+
+- `scenario` は下表の10種類。`delay_ticks` は追加遅延（0、1、250、500、999、1,000、1,001、2,000）。`wrap_profile` は時計の初期値（0は0、1はUINT32_MAX−6,600）。連番は通常、UINT32_MAXの次に0となる。
+- `legacy_edit` は受信時刻のみ、`sampled_edit` は[観測時刻・連番と運転中の回転確認](../Docs_design/ECU_Software_Design.md#67-観測時刻と連番を使う回転監視)を使った編集開始結果（1で許可）。`remaining_ticks` は後者で初回の編集開始判定時に残る有効時間（拒否時は0）。
+- `normal` と `false_after_loss` では追加遅延が観測から受信までの経過時間に等しい。999 tick遅れは残り1 tick、1,000 tick以上は期限切れ。他のケースでは再送や時刻の変更を含むため経過時間と異なる場合がある。
+
+| シナリオ | 条件数 | 受信時刻のみで許可 | 観測情報と回転確認で許可 |
+|---|---:|---:|---:|
+| 正しい停止報告 `normal` | 16 | 16 | 10 |
+| 無入力確認前の観測 `before_quiet`、再送 `duplicate`、連番逆行 `reordered`、欠番 `gap`、時刻固着 `frozen_tick`、未来時刻 `future` | 96 | 96 | 0 |
+| 起動時から停止に固着 `stuck_stop`、運転中に停止を報告した後もNEが継続 `stuck_during_run` | 32 | 32 | 0 |
+| NE断後に停止を誤報し時刻と連番は正常 `false_after_loss` | 16 | 16 | 10 |
+
+最後の条件では編集開始後も停止誤報を5回更新する。期限に達すると元の編集は中断されるが、新しい誤報による編集開始は防げない。実際の回転を独立に確認できるかは試験対象外。
+
+CSVの比較とは別に、期限到達・重複・逆行・欠番・時刻固着・未来時刻の直後に新しい停止報告を与える。元のRAM確定を6件すべて拒否し、模擬保存の6段階×6異常で新しい完了印を残さず、再起動後に前世代を復元する。正常な期限内更新では新世代を復元する。無入力確認と同じtickの報告、取得欠落、報告APIの混用、再始動後の回転未確認も検査する。
+
 ### 500 rpmでの方式切替と判定遅れ
 
 [engine_threshold_test.c](engine_threshold_test.c)は499・500・501 rpm一定と、480→500、520→500、499↔501、480↔520 rpmの9条件。49番目（0始まり）から速度を切り替える。取得時刻のジッタなし1回と±5・±20 µs各16回で計297試行。各入力を4方式で判定し、同期成立直後の25～120番を比較する。現行方式は統合シミュレーションの実際の噴射方式とも照合し、他の3方式は回転状態の判定だけを比較する。
@@ -270,7 +295,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全25件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く23件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全26件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く24件になる。
 
 ```sh
 bash tools/check.sh

@@ -17,6 +17,9 @@ static void set_rotation(EngineSyncService *s, SyncRotation next)
 
 static void expire_rotation(EngineSyncService *s, uint32_t now)
 {
+    /* 比較に必要な下限だけ残し、長時間停止中の時計周回をまたぐ。 */
+    if (s->samples.enabled && now - s->samples.after_tick > s->rotation_valid_ticks)
+        s->samples.after_tick = now - s->rotation_valid_ticks;
     if ((s->rotation == SYNC_ROTATION_STOPPED || s->rotation == SYNC_ROTATION_MOVING) &&
         now - s->rotation_tick >= s->rotation_valid_ticks)
         set_rotation(s, SYNC_ROTATION_EXPIRED);
@@ -53,9 +56,11 @@ static bool poll_empty(EngineSyncService *s)
     expire_rotation(s, now);
     bool stopped = poll(s, now);
     const EngineSync *core = &s->core;
-    if (!core->have_ne && core->fault == SYNC_TIMEOUT && !core->capture_uncertain &&
-        now - core->last_edge_tick >= core->config.stop_timeout_ticks)
+    if (!s->input_quiet && !core->have_ne && core->fault == SYNC_TIMEOUT &&
+        !core->capture_uncertain && now - core->last_edge_tick >= core->config.stop_timeout_ticks) {
         s->input_quiet = true;
+        if (s->samples.enabled) s->samples.after_tick = now;
+    }
     return stopped;
 }
 
@@ -68,6 +73,7 @@ static bool recover(EngineSyncService *s)
     ++s->generation;
     SyncState before = s->core.state;
     clear_quiet(s);
+    s->samples.motion_seen = false;
     engine_sync_capture_loss(&s->core);
     account(s, before, s->core.have_ne);
     increment(&s->recoveries);
@@ -108,13 +114,85 @@ bool engine_sync_service_init_monitored(EngineSyncService *s, SyncConfig config,
     return true;
 }
 
+bool engine_sync_service_init_sampled(EngineSyncService *s, SyncConfig config,
+                                      SyncPlatform platform, SyncChecks checks,
+                                      uint32_t valid_ticks)
+{
+    if (!engine_sync_service_init_monitored(s, config, platform, checks, valid_ticks))
+        return false;
+    s->samples.enabled = true;
+    uint32_t key = platform.enter(platform.context);
+    s->samples.after_tick = platform.now(platform.context);
+    platform.leave(platform.context, key);
+    return true;
+}
+
+/* 連番の逆行や重複で基準を巻き戻さない。欠番時は当該観測を拒否し、
+ * 以後の新しい観測で再開できるよう連番だけを進める。 */
+static SyncRotation sample_locked(EngineSyncService *s, SyncRotationSample sample, uint32_t now)
+{
+    uint32_t step = sample.sequence - s->samples.sequence;
+    if (s->samples.have_sequence && (!step || step > INT32_MAX))
+        return SYNC_ROTATION_FAULT;
+    bool gap = s->samples.have_sequence && step != 1;
+    s->samples.sequence = sample.sequence;
+    s->samples.have_sequence = true;
+    if (gap) return SYNC_ROTATION_FAULT;
+
+    uint32_t age = now - sample.observed_tick;
+    if (age > INT32_MAX) return SYNC_ROTATION_FAULT;
+    if (age >= s->rotation_valid_ticks) return SYNC_ROTATION_EXPIRED;
+    if (age >= now - s->samples.after_tick) return SYNC_ROTATION_FAULT;
+    if (sample.state == SYNC_ROTATION_MOVING) {
+        /* 同じ運転期間にNEと独立監視の両方で回転を観測する。 */
+        uint32_t since_ne = now - s->core.last_tick;
+        if (s->core.have_ne && s->core.period_ticks && !s->core.capture_uncertain &&
+            !s->count && !s->loss_pending && age <= since_ne &&
+            since_ne < s->core.config.stop_timeout_ticks)
+            s->samples.motion_seen = true;
+        s->samples.stopped_early = false;
+        return SYNC_ROTATION_MOVING;
+    }
+    if (sample.state == SYNC_ROTATION_STOPPED) {
+        if (!s->input_quiet || s->count || s->loss_pending) {
+            s->samples.stopped_early = true;
+            return SYNC_ROTATION_UNKNOWN;
+        }
+        return s->samples.motion_seen ? SYNC_ROTATION_STOPPED : SYNC_ROTATION_UNKNOWN;
+    }
+    return sample.state == SYNC_ROTATION_UNKNOWN ? SYNC_ROTATION_UNKNOWN : SYNC_ROTATION_FAULT;
+}
+
+SyncRotation engine_sync_service_report_sample(EngineSyncService *s, SyncRotationSample sample)
+{
+    if (!s || !s->initialized || !s->rotation_valid_ticks) return SYNC_ROTATION_DISABLED;
+    uint32_t key = s->platform.enter(s->platform.context);
+    uint32_t now = s->platform.now(s->platform.context);
+    expire_rotation(s, now);
+    /* 入力形式を混用した場合も、進行中の編集を失効させる。 */
+    SyncRotation state = s->samples.enabled ? sample_locked(s, sample, now) : SYNC_ROTATION_FAULT;
+    set_rotation(s, state);
+    /* 失効後は、拒否した時刻以前に取得された停止報告では復帰させない。 */
+    if (state == SYNC_ROTATION_STOPPED || state == SYNC_ROTATION_MOVING) {
+        s->rotation_tick = sample.observed_tick;
+        s->samples.after_tick = sample.observed_tick;
+    } else {
+        s->samples.after_tick = now;
+    }
+    s->platform.leave(s->platform.context, key);
+    return state;
+}
+
 void engine_sync_service_report_rotation(EngineSyncService *s, SyncRotation state)
 {
     if (!s || !s->initialized || !s->rotation_valid_ticks) return;
     uint32_t key = s->platform.enter(s->platform.context);
     uint32_t now = s->platform.now(s->platform.context);
     expire_rotation(s, now);
-    if (state == SYNC_ROTATION_STOPPED) {
+    if (s->samples.enabled) {
+        state = SYNC_ROTATION_FAULT;
+        s->samples.after_tick = now;
+    } else if (state == SYNC_ROTATION_STOPPED) {
         /* 以前の停止期間や未処理のNEより前の報告を次の編集に持ち越さない。 */
         if (!s->input_quiet || s->count || s->loss_pending) state = SYNC_ROTATION_UNKNOWN;
     } else if (state != SYNC_ROTATION_MOVING && state != SYNC_ROTATION_UNKNOWN) {
@@ -209,6 +287,11 @@ void engine_sync_service_run_observed(EngineSyncService *s,
         if (s->loss_pending) continue;
         SyncState before = s->core.state;
         bool had_ne = s->core.have_ne;
+        /* 新たな運転期間と、停止報告後にもNEが届いた場合は再照合する。 */
+        if (s->samples.enabled && (!had_ne || s->samples.stopped_early)) {
+            s->samples.motion_seen = false;
+            s->samples.stopped_early = false;
+        }
         bool valid = engine_sync_tooth_with_reference(&s->core, event.tick,
                                                       event.marker, event.reference);
         account(s, before, had_ne);
@@ -228,6 +311,7 @@ SyncStatus engine_sync_service_get_status(EngineSyncService *s)
     if (s->rotation_valid_ticks) expire_rotation(s, s->platform.now(s->platform.context));
     status.rotation = s->rotation;
     status.rotation_epoch = s->rotation_epoch;
+    status.rotation_motion_seen = s->samples.motion_seen;
     status.core = s->core;
     status.dropped_events = s->dropped_events;
     status.recoveries = s->recoveries;
