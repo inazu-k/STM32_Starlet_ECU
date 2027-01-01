@@ -154,8 +154,8 @@ void ecu_maps_poll_interlock(EcuMapStore *s)
     p.leave(p.context, key);
 }
 
-static bool report_sample(EcuMapStore *s, uint32_t generation, EcuInterlockSample sample,
-                          bool tagged)
+static bool report_sample(EcuMapStore *s, uint32_t boot_id, uint32_t generation,
+                          EcuInterlockSample sample, bool tagged)
 {
     if (!s || !s->interlock.enabled) return false;
     SyncPlatform p = s->sync->platform;
@@ -166,7 +166,7 @@ static bool report_sample(EcuMapStore *s, uint32_t generation, EcuInterlockSampl
     /* 旧世代の報告では現世代の連番を進めない。 */
     bool current = s->watch.clock.now ? tagged && generation && !s->watch.clock_fault &&
                                        generation == s->watch.generation : !tagged;
-    bool ok = current && s->interlock.valid_ticks &&
+    bool ok = current && boot_id == s->sync->boot_id && s->interlock.valid_ticks &&
               sync_sample_check(window, now, s->interlock.valid_ticks, sample.observed_tick,
                                 sample.sequence) == SYNC_SAMPLE_OK;
     if (ok) {
@@ -182,12 +182,18 @@ static bool report_sample(EcuMapStore *s, uint32_t generation, EcuInterlockSampl
 
 bool ecu_maps_report_generation(EcuMapStore *s, uint32_t generation, EcuInterlockSample sample)
 {
-    return report_sample(s, generation, sample, true);
+    return report_sample(s, 0, generation, sample, true);
+}
+
+bool ecu_maps_report_boot_generation(EcuMapStore *s, uint32_t boot_id, uint32_t generation,
+                                     EcuInterlockSample sample)
+{
+    return report_sample(s, boot_id, generation, sample, true);
 }
 
 bool ecu_maps_report_interlock_sample(EcuMapStore *s, EcuInterlockSample sample)
 {
-    return report_sample(s, 0, sample, false);
+    return report_sample(s, 0, 0, sample, false);
 }
 
 void ecu_maps_report_interlock(EcuMapStore *s, EcuMapPermit permit, bool start_inhibited)
@@ -241,7 +247,9 @@ void ecu_maps_abort(EcuMapStore *s)
 /* 同じ停止期間内であることを確認する。停止回数飽和後は再始動を識別できない。 */
 static bool allowed(EcuMapStore *s, EcuMapPermit permit)
 {
-    if (!s->sync || !permitted(permit)) return false;
+    if (!s->sync || !s->sync->initialized || !permitted(permit)) return false;
+    /* 起動番号の照合時に、監視世代を持たない構成で編集させない。 */
+    if (s->sync->boot_id && !s->watch.clock.now) return false;
     if (s->interlock.enabled) {
         SyncPlatform p = s->sync->platform;
         uint32_t key = p.enter(p.context);

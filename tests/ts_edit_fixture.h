@@ -18,7 +18,7 @@ static const TsReadProfile profile = {
 static const float ve[] = {100, 400, 20, 80, 10, 20, 30, 40};
 static const float lambda[] = {200, 300, 500, 30, 90, 1, 1.125f, 1.25f, 1.5f, 1.75f, 2};
 static const float spark[] = {150, 600, 25, 75, -2, 7, 8, 9};
-static const TsEditContext ready = {{true,true,true}, 0, true, true};
+static const TsEditContext ready = {{true,true,true}, 0, true, true, 0};
 enum { PAGE = sizeof ve + sizeof lambda + sizeof spark, IDLE_MS = 100 };
 
 typedef struct {

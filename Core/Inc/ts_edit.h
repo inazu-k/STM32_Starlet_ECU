@@ -9,6 +9,7 @@ typedef struct {
     EcuMapPermit permit;
     uint32_t now_ms;
     bool link_ok, compatible;
+    uint32_t boot_id; /* 要求発生時の起動番号。従来構成では0。 */
 } TsEditContext;
 
 /* ゼロ初期化してmainで直列に使う。開始から終了までstoreとreaderを専有する。

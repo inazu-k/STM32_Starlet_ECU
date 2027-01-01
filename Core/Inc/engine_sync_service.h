@@ -29,6 +29,13 @@ typedef enum {
 typedef void (*SyncObserver)(void *context, SyncEventKind kind, uint32_t tick,
                              const EngineSync *core);
 
+/* ホスト専用。電源断をまたぐ2語の論理モデル。初回だけ初期値を設定する。
+ * 設定マップの保存世代と独立に保持し、物理Flashを直接渡さない。 */
+typedef struct {
+    uint32_t reserved, issued_inverse;
+} SyncBootCounter;
+#define SYNC_BOOT_COUNTER_INITIALIZER {0, UINT32_MAX}
+
 /* 設定変更用の独立監視。NEの同期・停止判定には使用しない。 */
 typedef enum {
     SYNC_ROTATION_UNKNOWN, SYNC_ROTATION_STOPPED, SYNC_ROTATION_MOVING,
@@ -68,6 +75,7 @@ typedef struct {
     volatile uint32_t dropped_events, high_water;
     volatile bool loss_pending;
     uint32_t generation, recoveries, stops, sync_losses;
+    uint32_t boot_id; /* 0は起動番号の照合を行わない従来構成 */
     uint32_t rotation_valid_ticks, rotation_tick, rotation_epoch;
     SyncRotation rotation;
     struct {
@@ -92,6 +100,13 @@ bool engine_sync_service_init_monitored(EngineSyncService *service, SyncConfig c
 bool engine_sync_service_init_sampled(EngineSyncService *service, SyncConfig config,
                                       SyncPlatform platform, SyncChecks checks,
                                       uint32_t valid_ticks);
+/* 起動ごとに新しい番号を確定して時刻付き監視を開始する。初期化中は入力禁止。
+ * 成功時は起動番号、失敗時は0。番号は受信時に付け直さない。 */
+uint32_t engine_sync_service_init_boot(EngineSyncService *service, SyncConfig config,
+                                       SyncPlatform platform, SyncChecks checks,
+                                       uint32_t valid_ticks, SyncBootCounter *counter);
+SyncRotation engine_sync_service_report_boot_sample(EngineSyncService *service,
+                                                    uint32_t boot_id, SyncRotationSample sample);
 /* mainで同期処理と直列に呼ぶ。観測時刻はNEと同じ時計、連番は観測ごとに+1。
  * 戻り値は処理後の監視状態。停止報告だけでは編集許可にならない。 */
 SyncRotation engine_sync_service_report_sample(EngineSyncService *service,

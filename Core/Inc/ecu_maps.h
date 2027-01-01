@@ -75,6 +75,9 @@ uint32_t ecu_maps_interlock_generation(const EcuMapStore *store);
 /* 観測時の世代を使用し、再送時や受信時には付け直さない。 */
 bool ecu_maps_report_generation(EcuMapStore *store, uint32_t generation,
                                 EcuInterlockSample sample);
+/* 起動番号照合時は観測時の起動番号・監視世代の両方が必要。 */
+bool ecu_maps_report_boot_generation(EcuMapStore *store, uint32_t boot_id, uint32_t generation,
+                                     EcuInterlockSample sample);
 /* 初期化後と各変化時に加え、期限前にも全条件を再観測する。
  * trueは報告の受理を示す。編集・保存許可は別途判定する。 */
 bool ecu_maps_report_interlock_sample(EcuMapStore *store, EcuInterlockSample sample);

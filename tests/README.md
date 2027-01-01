@@ -324,6 +324,33 @@ ctest --test-dir build/sync-host -R "^ts_interlock_restart$" --output-on-failure
 
 CSV外では世代番号の飽和、未知の世代、旧形式の混用、時計の逆行、異常中の回転報告、編集中の再識別を確認する。両時計を固定したまま100回監視しても異常は検出されず、模擬保存が成立する限界例も残す。時計の物理的な独立性、監視元の再起動を知らせる実機経路、ECU全体の電源再投入にまたがる世代管理は未検証。
 
+<a id="power-cycle"></a>
+### 保存中の電源断とECU全体の再起動
+
+```sh
+ctest --test-dir build/sync-host -R "^ts_power_cycle$" --output-on-failure
+./build/sync-host/ts_power_cycle_tests --csv > build/sync-host/power-cycle.csv
+```
+
+[試験コード](ts_power_cycle_test.c)では、マップの論理保存媒体と[起動番号の保持領域](../Docs_design/ECU_Software_Design.md#611-ecu全体の再起動と起動番号)を残し、同期・通信・編集・保存のRAM状態と両時計を初期化する。再起動前後で監視世代、連番、観測時刻が一致する条件を作る。
+
+- `initial_generation` は保存済みマップの世代（1または2）。最新記録が異なる面にある両方の状態から、全3表を変更して模擬保存を開始する。
+- `steps_before_cut` は電源断直前までの完了ステップ数。0は消去前、1は消去後、2はヘッダ後、3～29はfloat要素を1個ずつ記録した後、30はCRC後、31は検証後、32は完了印確定後。計33か所。
+- `restored_generation` は再起動後に照合した保存世代。完了印の確定前768件は従来の世代、確定後24件は新世代。3表と各軸の全要素が該当世代のRAMと一致することを検査する。
+- `scenario` は下表の12種類。`previous_accepted` は従来の監視世代のみ、`numbered_accepted` は起動番号も照合した場合の結果。1は対象操作が通ったことを示す。途中の操作も含む。
+
+| 再起動後の条件 | 試行数 | 従来方式で通過 | 起動番号照合で通過 |
+|---|---:|---:|---:|
+| 現起動の正常な編集開始（`fresh`） | 66 | 66 | 66 |
+| 旧回転報告・旧外部許可・保存確定前の遅延許可（`old_motion`、`old_stop`、`old_permit`、`late_permit`） | 264 | 264 | 0 |
+| 旧識別要求・旧識別状態（`old_query`、`old_reader`） | 132 | 132 | 0 |
+| 旧編集開始・書込み・RAM確定（`old_begin`、`old_write`、`old_apply`） | 198 | 198 | 0 |
+| 旧保存開始・保存最終ステップ（`old_burn`、`old_finish`） | 132 | 132 | 0 |
+
+復元直後と回転中は編集を禁止する。旧入力を拒否した726件では確定RAMと保存記録の世代が変化しないことを確認し、監視を再確立して再識別し、別の変更を保存・復元する。
+
+CSV外では、番号予約中の電源断、保持値の不整合、番号の上限、番号なしの報告・要求を検査する。保持領域全体を過去の整合した状態へ戻すと番号が再利用され、旧入力で編集を開始できる限界例も確認する。実際の通信バイト列や物理Flashの書込み途中の破損は対象外。
+
 ### 500 rpmでの方式切替と判定遅れ
 
 [engine_threshold_test.c](engine_threshold_test.c)は499・500・501 rpm一定と、480→500、520→500、499↔501、480↔520 rpmの9条件。49番目（0始まり）から速度を切り替える。取得時刻のジッタなし1回と±5・±20 µs各16回で計297試行。各入力を4方式で判定し、同期成立直後の25～120番を比較する。現行方式は統合シミュレーションの実際の噴射方式とも照合し、他の3方式は回転状態の判定だけを比較する。
@@ -370,7 +397,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全29件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く27件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全30件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く28件になる。
 
 ```sh
 bash tools/check.sh

@@ -22,7 +22,8 @@ bool ts_edit_begin(TsEdit *e, EcuMapStore *store, TsReadout *reader,
         !ctx.link_ok || !ctx.compatible || !idle_ms || idle_ms > INT32_MAX)
         return false;
     const EcuTable2 *maps = ecu_maps_active(store);
-    if (!maps || store->editing) return false;
+    if (!maps || store->editing || !store->sync || ctx.boot_id != store->sync->boot_id ||
+        reader->boot_id != ctx.boot_id) return false;
     for (unsigned i = 0; i < ECU_MAP_COUNT; ++i) {
         EcuMapShape shape = reader->profile->shapes[i];
         if (maps[i].nx != shape.nx || maps[i].ny != shape.ny) return false;
@@ -43,7 +44,8 @@ static const EcuTable2 *working(TsEdit *e, TsEditContext ctx)
 {
     if (!e || !e->store) return NULL;
     const EcuTable2 *maps = NULL;
-    if (ctx.link_ok && ctx.compatible && e->reader->identified &&
+    if (ctx.link_ok && ctx.compatible && e->reader->identified && e->store->sync &&
+        ctx.boot_id == e->store->sync->boot_id && e->reader->boot_id == ctx.boot_id &&
         ctx.now_ms - e->last_ms < e->idle_ms)
         maps = ecu_maps_working(e->store, ctx.permit);
     if (!maps) ts_edit_cancel(e);
@@ -83,7 +85,7 @@ size_t ts_edit_read(TsEdit *e, TsEditContext ctx, const uint8_t *request,
     if (request && length == p->query_size && !memcmp(request, p->query, length)) {
         EcuMapStore *store = e->store;
         ts_edit_cancel(e);
-        return ts_readout_reply(reader, store, request, length, reply, capacity);
+        return ts_readout_reply_boot(reader, store, ctx.boot_id, request, length, reply, capacity);
     }
     size_t n = ts_readout_reply_tables(reader, work, request, length, reply, capacity);
     if (!n || !ts_edit_poll(e, ctx)) {

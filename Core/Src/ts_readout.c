@@ -35,6 +35,7 @@ void ts_readout_reset(TsReadout *s)
 {
     if (!s) return;
     s->identified = false;
+    s->boot_id = 0;
     s->interlock_generation = 0;
     ts_readout_invalidate(s);
 }
@@ -103,6 +104,7 @@ static size_t reply_tables(TsReadout *s, const EcuMapStore *store, const EcuTabl
         size_t n = strlen(p->signature);
         if (n > capacity) return 0;
         memcpy(reply, p->signature, n);
+        s->boot_id = store && store->sync ? store->sync->boot_id : 0;
         s->interlock_generation = ecu_maps_interlock_generation(store);
         s->identified = true;
         return n;
@@ -131,6 +133,16 @@ size_t ts_readout_reply(TsReadout *s, const EcuMapStore *store,
                         const uint8_t *request, size_t length,
                         uint8_t *reply, size_t capacity)
 {
+    return ts_readout_reply_boot(s, store, 0, request, length, reply, capacity);
+}
+
+size_t ts_readout_reply_boot(TsReadout *s, const EcuMapStore *store, uint32_t boot_id,
+                             const uint8_t *request, size_t length,
+                             uint8_t *reply, size_t capacity)
+{
+    uint32_t current = store && store->sync ? store->sync->boot_id : 0;
+    if (s && s->identified && s->boot_id != current) ts_readout_reset(s);
+    if (boot_id != current) return 0;
     const EcuTable2 *maps = store && !store->editing ? ecu_maps_active(store) : NULL;
     return reply_tables(s, store, maps, request, length, reply, capacity);
 }

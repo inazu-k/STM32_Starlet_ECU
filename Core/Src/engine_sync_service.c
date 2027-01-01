@@ -134,6 +134,28 @@ bool engine_sync_service_init_sampled(EngineSyncService *s, SyncConfig config,
     return true;
 }
 
+uint32_t engine_sync_service_init_boot(EngineSyncService *s, SyncConfig config,
+                                       SyncPlatform platform, SyncChecks checks,
+                                       uint32_t valid_ticks, SyncBootCounter *counter)
+{
+    if (!engine_sync_service_init_sampled(s, config, platform, checks, valid_ticks)) return 0;
+    /* 許容する状態は確定済み、または1件の予約直後に電源断した場合だけ。 */
+    uint32_t issued = counter ? ~counter->issued_inverse : 0;
+    if (!counter || counter->reserved == UINT32_MAX || counter->reserved < issued ||
+        counter->reserved - issued > 1) {
+        *s = (EngineSyncService){0};
+        return 0;
+    }
+    /* 途中の予約も消費し、次の予約と確定を終えてから番号を公開する。
+     * 各代入を1語単位の不可分な記録と仮定するホスト評価用。 */
+    volatile SyncBootCounter *record = counter;
+    if (issued != record->reserved) record->issued_inverse = ~record->reserved;
+    ++record->reserved;
+    record->issued_inverse = ~record->reserved;
+    s->boot_id = record->reserved;
+    return s->boot_id;
+}
+
 static SyncRotation sample_locked(EngineSyncService *s, SyncRotationSample sample, uint32_t now)
 {
     SyncSampleResult result = sync_sample_check(&s->samples.window, now, s->rotation_valid_ticks,
@@ -163,12 +185,19 @@ static SyncRotation sample_locked(EngineSyncService *s, SyncRotationSample sampl
 
 SyncRotation engine_sync_service_report_sample(EngineSyncService *s, SyncRotationSample sample)
 {
+    return engine_sync_service_report_boot_sample(s, 0, sample);
+}
+
+SyncRotation engine_sync_service_report_boot_sample(EngineSyncService *s, uint32_t boot_id,
+                                                    SyncRotationSample sample)
+{
     if (!s || !s->initialized || !s->rotation_valid_ticks) return SYNC_ROTATION_DISABLED;
     uint32_t key = s->platform.enter(s->platform.context);
     uint32_t now = s->platform.now(s->platform.context);
     expire_rotation(s, now);
     /* 入力形式を混用した場合も、進行中の編集を失効させる。 */
-    SyncRotation state = s->samples.enabled ? sample_locked(s, sample, now) : SYNC_ROTATION_FAULT;
+    SyncRotation state = s->samples.enabled && boot_id == s->boot_id
+                       ? sample_locked(s, sample, now) : SYNC_ROTATION_FAULT;
     set_rotation(s, state);
     /* 失効後は、拒否した時刻以前に取得された停止報告では復帰させない。 */
     if (state == SYNC_ROTATION_STOPPED || state == SYNC_ROTATION_MOVING) {

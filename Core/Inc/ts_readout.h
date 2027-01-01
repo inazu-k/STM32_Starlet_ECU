@@ -21,6 +21,7 @@ typedef struct {
     uint8_t *page;
     size_t page_size;
     size_t read_until; /* 現在の複製から先頭より連続して応答したバイト数 */
+    uint32_t boot_id; /* 識別時のECU起動番号 */
     uint32_t interlock_generation; /* 識別時の外部監視世代。通信には含めない。 */
     bool identified, captured;
 } TsReadout;
@@ -43,6 +44,11 @@ bool ts_readout_verify(TsReadout *s, const EcuTable2 *maps,
 size_t ts_readout_reply(TsReadout *s, const EcuMapStore *store,
                         const uint8_t *request, size_t length,
                         uint8_t *reply, size_t capacity);
+
+/* 起動番号の照合を有効にしたホスト用。要求の発生時点の番号を渡す。 */
+size_t ts_readout_reply_boot(TsReadout *s, const EcuMapStore *store, uint32_t boot_id,
+                             const uint8_t *request, size_t length,
+                             uint8_t *reply, size_t capacity);
 
 /* 設定RAMと独立した読出し専用3表を使う場合。各配列の長さは呼出し元が保証する。
  * 接続中にデータ供給元を切り替えない。設定RAMには上のAPIを使う。 */
