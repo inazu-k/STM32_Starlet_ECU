@@ -228,6 +228,103 @@ TsSaveCheck ts_save_read_finish(TsSaveRead *read, const TsStorage *st, TsEditCon
     return result;
 }
 
+bool ts_read_window_begin(TsReadWindow *w, const TsStorage *st, EcuMapStore *s,
+                          TsReadout *reader, uint8_t *received, const uint8_t *expected,
+                          size_t size, uint32_t valid_ms)
+{
+    if (!w) return false;
+    *w = (TsReadWindow){0};
+    if (!valid_ms || valid_ms > INT32_MAX || !reader || !storage_ok(st, s) ||
+        size != s->bank_size * sizeof(float) || size != reader->page_size ||
+        !separate_pages(st, s, reader, received, expected, size) ||
+        !ts_save_read_begin(&w->read, s, reader, received, size)) return false;
+    w->storage = st;
+    w->received = received;
+    w->expected = expected;
+    w->valid_ms = valid_ms;
+    return true;
+}
+
+/* 未着の要求だけを失効させる。既に検証済みの応答は先頭の到着を待つ。
+ * 時刻は同一の時計から渡し、呼出し間隔は半周未満とする。 */
+static bool window_current(TsReadWindow *w, uint32_t now)
+{
+    if (!w) return false;
+    if (!same_read(&w->read) || !current_read(w->read.store, w->read.reader) ||
+        (w->last_number && now - w->last_ms > INT32_MAX)) {
+        discard_read(&w->read);
+        return false;
+    }
+    w->last_ms = now;
+    for (unsigned i = 0; i < w->count; ++i) {
+        TsPendingRead *p = &w->pending[i];
+        if (!p->buffered && now - p->issued_ms >= w->valid_ms) p->number = 0;
+    }
+    return true;
+}
+
+TsRequestTag ts_read_window_issue(TsReadWindow *w, size_t offset, size_t length, uint32_t now)
+{
+    if (!window_current(w, now) || w->last_number == UINT32_MAX || !length ||
+        length > w->read.reader->profile->blocking_factor ||
+        offset >= w->read.reader->page_size || length > w->read.reader->page_size - offset)
+        return (TsRequestTag){0};
+
+    size_t next = w->read.received_until;
+    unsigned i = 0;
+    for (; i < w->count; ++i) {
+        const TsPendingRead *p = &w->pending[i];
+        if (p->offset == offset && p->length == length && !p->buffered) break;
+        next = p->offset + p->length;
+    }
+    if (i == w->count) {
+        if (offset != next || i == TS_READ_WINDOW_SIZE) return (TsRequestTag){0};
+        ++w->count;
+    }
+    w->pending[i] = (TsPendingRead){offset, length, ++w->last_number, now, false};
+    return (TsRequestTag){w->read.tag, w->last_number};
+}
+
+TsReplyResult ts_read_window_receive(TsReadWindow *w, TsRequestTag tag,
+                                     const uint8_t *data, size_t length, uint32_t now)
+{
+    if (!window_current(w, now)) return TS_REPLY_ABORTED;
+    if (!tag.number || tag.read.boot_id != w->read.tag.boot_id ||
+        tag.read.serial != w->read.tag.serial) return TS_REPLY_IGNORED;
+
+    unsigned i = 0;
+    while (i < w->count && w->pending[i].number != tag.number) ++i;
+    if (i == w->count || w->pending[i].buffered) return TS_REPLY_IGNORED;
+
+    /* 応答から書込み位置を推測せず、発行時に登録した範囲だけを使う。 */
+    TsPendingRead *p = &w->pending[i];
+    const TsReadout *reader = w->read.reader;
+    if (!data || length != p->length || !reader->captured ||
+        p->offset + length > reader->read_until ||
+        memcmp(data, reader->page + p->offset, length)) {
+        discard_read(&w->read);
+        return TS_REPLY_ABORTED;
+    }
+    memmove(w->received + p->offset, data, length);
+    p->buffered = true;
+    while (w->count && w->pending[0].buffered) {
+        if (!ts_save_read_accept(&w->read, w->read.tag, w->pending[0].offset, w->pending[0].length))
+            return TS_REPLY_ABORTED;
+        --w->count;
+        memmove(w->pending, w->pending+1, w->count * sizeof *w->pending);
+    }
+    return TS_REPLY_ACCEPTED;
+}
+
+TsSaveCheck ts_read_window_finish(TsReadWindow *w, TsEditContext ctx)
+{
+    if (!w || !w->read.reader) return TS_SAVE_UNKNOWN;
+    TsSaveCheck result = ts_save_read_finish(&w->read, w->storage, ctx, w->expected,
+                                            w->read.reader->page_size);
+    *w = (TsReadWindow){0};
+    return result;
+}
+
 static const float *working_data(const EcuMapStore *s)
 {
     return s->ram + (1U - s->active) * s->bank_size;

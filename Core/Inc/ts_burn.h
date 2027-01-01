@@ -72,6 +72,43 @@ bool ts_save_read_accept(TsSaveRead *read, TsReadTag tag, size_t offset, size_t 
 TsSaveCheck ts_save_read_finish(TsSaveRead *read, const TsStorage *storage, TsEditContext ctx,
                                 const uint8_t *expected, size_t size);
 
+/* 複数の応答を待つホスト試験用。上位層が要求時の情報を保持し、
+ * 応答到着時にそのまま渡す。通信手順や実機の同時要求数は未決。 */
+enum { TS_READ_WINDOW_SIZE = 4 };
+typedef struct { TsReadTag read; uint32_t number; } TsRequestTag;
+typedef struct {
+    size_t offset, length;
+    uint32_t number, issued_ms;
+    bool buffered;
+} TsPendingRead;
+
+typedef struct {
+    TsSaveRead read;
+    const TsStorage *storage;
+    const uint8_t *expected;
+    uint8_t *received;
+    TsPendingRead pending[TS_READ_WINDOW_SIZE];
+    unsigned count;
+    uint32_t last_number, valid_ms, last_ms;
+} TsReadWindow;
+
+typedef enum {
+    TS_REPLY_ABORTED, TS_REPLY_IGNORED, TS_REPLY_ACCEPTED
+} TsReplyResult;
+
+/* 識別後、先頭から連続した範囲を要求する。valid_msは1～INT32_MAX。
+ * 発行失敗時は番号0。同じ未受信範囲の再要求は以前の番号を失効させる。 */
+bool ts_read_window_begin(TsReadWindow *window, const TsStorage *storage, EcuMapStore *store,
+                          TsReadout *reader, uint8_t *received, const uint8_t *expected,
+                          size_t size, uint32_t valid_ms);
+TsRequestTag ts_read_window_issue(TsReadWindow *window, size_t offset, size_t length,
+                                  uint32_t now_ms);
+/* 応答は独立バッファで渡す。旧番号・重複・期限切れは無視し、現要求の
+ * 内容不一致や監視失効は中断する。完了確認は一度限り。 */
+TsReplyResult ts_read_window_receive(TsReadWindow *window, TsRequestTag tag,
+                                     const uint8_t *data, size_t length, uint32_t now_ms);
+TsSaveCheck ts_read_window_finish(TsReadWindow *window, TsEditContext ctx);
+
 typedef enum {
     TS_BURN_IDLE, TS_BURN_ERASE, TS_BURN_HEADER, TS_BURN_DATA,
     TS_BURN_CRC, TS_BURN_VERIFY, TS_BURN_FINISH

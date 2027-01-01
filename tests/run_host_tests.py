@@ -56,6 +56,7 @@ cases = {
     'ts_boot_maps': ['tests/ts_boot_maps_test.c', 'Core/Src/sync_boot.c', *ts_burn_sources],
     'ts_save_retry': ['tests/ts_save_retry_test.c', 'Core/Src/sync_boot.c', *ts_burn_sources],
     'ts_save_read': ['tests/ts_save_read_test.c', 'Core/Src/sync_boot.c', *ts_burn_sources],
+    'ts_read_window': ['tests/ts_read_window_test.c', 'Core/Src/sync_boot.c', *ts_burn_sources],
     'ts_uart': ['tests/ts_uart_test.c', 'Core/Src/ts_bench.c', 'Core/Src/ts_uart_board.c',
                 'Core/Src/ts_readout.c', 'Core/Src/ecu_maps.c', 'Core/Src/ecu_model.c',
                 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],
