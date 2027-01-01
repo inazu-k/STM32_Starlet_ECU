@@ -143,7 +143,7 @@ size_t ts_readout_reply_boot(TsReadout *s, const EcuMapStore *store, uint32_t bo
     uint32_t current = store && store->sync ? store->sync->boot_id : 0;
     if (s && s->identified && s->boot_id != current) ts_readout_reset(s);
     if (boot_id != current) return 0;
-    const EcuTable2 *maps = store && !store->editing ? ecu_maps_active(store) : NULL;
+    const EcuTable2 *maps = store && !store->editing ? ecu_maps_readable(store) : NULL;
     return reply_tables(s, store, maps, request, length, reply, capacity);
 }
 

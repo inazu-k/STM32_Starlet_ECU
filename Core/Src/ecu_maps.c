@@ -28,6 +28,7 @@ bool ecu_maps_init(EcuMapStore *s, EngineSyncService *sync,
         }
     }
     s->sync = sync;
+    s->diagnostic_only = sync->boot_read_only;
     s->ram = ram;
     return true;
 }
@@ -247,7 +248,8 @@ void ecu_maps_abort(EcuMapStore *s)
 /* 同じ停止期間内であることを確認する。停止回数飽和後は再始動を識別できない。 */
 static bool allowed(EcuMapStore *s, EcuMapPermit permit)
 {
-    if (!s->sync || !s->sync->initialized || !permitted(permit)) return false;
+    if (!s->sync || !s->sync->initialized || s->diagnostic_only ||
+        s->sync->boot_read_only || !permitted(permit)) return false;
     /* 起動番号の照合時に、監視世代を持たない構成で編集させない。 */
     if (s->sync->boot_id && !s->watch.clock.now) return false;
     if (s->interlock.enabled) {
@@ -379,7 +381,7 @@ bool ecu_maps_commit_marked(EcuMapStore *s, EcuMapPermit permit,
         uint32_t now = (s->interlock.valid_ticks || s->sync->rotation_valid_ticks)
                      ? p.now(p.context) : 0;
         expire_interlock_locked(s, now);
-        ok = interlock_ok_locked(s) &&
+        ok = !s->diagnostic_only && !s->sync->boot_read_only && interlock_ok_locked(s) &&
              (!s->interlock.enabled || s->interlock.saving == (marker != NULL)) &&
              s->sync->count == 0 && !s->sync->loss_pending &&
              engine_sync_service_rotation_allows_at_locked(s->sync, s->rotation_epoch, now);
@@ -395,6 +397,13 @@ bool ecu_maps_commit_marked(EcuMapStore *s, EcuMapPermit permit,
 }
 
 const EcuTable2 *ecu_maps_active(const EcuMapStore *s)
+{
+    if (!s || s->diagnostic_only || !s->sync || !s->sync->initialized ||
+        s->sync->boot_read_only) return NULL;
+    return ecu_maps_readable(s);
+}
+
+const EcuTable2 *ecu_maps_readable(const EcuMapStore *s)
 {
     return s && s->configured ? s->banks[s->active] : NULL;
 }

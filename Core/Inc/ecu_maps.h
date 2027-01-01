@@ -38,7 +38,7 @@ typedef struct {
     EcuTable2 banks[2][ECU_MAP_COUNT];
     unsigned active, written;
     uint32_t stop_id, capture_generation, rotation_epoch;
-    bool configured, editing;
+    bool configured, editing, diagnostic_only;
     /* 外部条件の報告と確定直前の照合は同期サービスの排他で保護する。 */
     struct {
         bool enabled, permit_ok, start_inhibited, lost, saving;
@@ -113,6 +113,8 @@ bool ecu_maps_commit_marked(EcuMapStore *store, EcuMapPermit permit,
                             uint32_t *marker, uint32_t value);
 /* 切断・失効・操作取消時に未確定の変更を破棄する。 */
 void ecu_maps_abort(EcuMapStore *store);
+/* 診断読出し専用の表も含む。制御計算や編集には渡さない。 */
+const EcuTable2 *ecu_maps_readable(const EcuMapStore *store);
 /* 確定済み3表を種類順に返す。未確定はNULL。次の確定後は再取得する。 */
 const EcuTable2 *ecu_maps_active(const EcuMapStore *store);
 /* 編集中の1表を読戻す。未設定はNULL。次の編集操作までのみ参照可。 */

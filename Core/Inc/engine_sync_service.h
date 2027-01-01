@@ -75,7 +75,7 @@ typedef struct {
     volatile uint32_t dropped_events, high_water;
     volatile bool loss_pending;
     uint32_t generation, recoveries, stops, sync_losses;
-    uint32_t boot_id; /* 0は起動番号の照合を行わない従来構成 */
+    uint32_t boot_id; /* 0は従来構成または診断読出し専用 */
     uint32_t rotation_valid_ticks, rotation_tick, rotation_epoch;
     SyncRotation rotation;
     struct {
@@ -84,6 +84,7 @@ typedef struct {
     } samples;
     bool input_quiet; /* 空キューでの時刻確認後にのみ成立 */
     bool initialized;
+    bool boot_read_only; /* 起動番号を確定できない場合の診断読出し専用 */
 } EngineSyncService;
 
 /* Init with producer IRQ disabled. Hooks must exclude producer and restore mask. */
