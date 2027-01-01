@@ -63,6 +63,8 @@
 
 ADCはセンサ別の生値と取得成否を公開し、PC10/PB7の試作用トグルは無効化しました。追加した計算・予約モジュールは実出力に未接続です。点火出力・ISCV・設定通信・Flash保存や物理量校正は未確定仕様の回答待ちで、実機用ファームウェアの完成を意味しません。
 
+初期の接続試験はWindows 11、利用可能なTunerStudio MS無料版、NUCLEO-F446RE搭載ST-LINKの[仮想COMポート](tests/README.md#win11-vcp)を使います。NE未取得時の[初回設定](tests/README.md#initial-setup)には専用整備モードと始動防止を必須とし、独立した停止確認を含む許可条件をホストで検証しました。
+
 `STARLET_TS_BENCH=ON` は[識別・分割読出しの通信試験](tests/README.md#ts-readout)専用です。USART2から試験用固定3表だけを返します。同期ベンチとは独立で、どちらも既定OFFです。設定RAMの書込み、Flash保存、実出力は行いません。実ボードとTunerStudio MSの接続は未検証です。
 
 [停止中のマップ編集](Core/Inc/ts_edit.h)は、既存のVE・目標λ・点火進角の軸やセルを作業用RAMで変更し、読戻し後に一括確定または取消できます。ホスト試験用の内部APIです。USART2は引き続き読出し専用です。

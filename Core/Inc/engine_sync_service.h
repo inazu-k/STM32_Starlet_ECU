@@ -39,7 +39,8 @@ typedef struct {
 /* 設定変更用の独立監視。NEの同期・停止判定には使用しない。 */
 typedef enum {
     SYNC_ROTATION_UNKNOWN, SYNC_ROTATION_STOPPED, SYNC_ROTATION_MOVING,
-    SYNC_ROTATION_FAULT, SYNC_ROTATION_EXPIRED, SYNC_ROTATION_DISABLED
+    SYNC_ROTATION_FAULT, SYNC_ROTATION_EXPIRED, SYNC_ROTATION_DISABLED,
+    SYNC_ROTATION_INITIAL_STOPPED /* 起動後NE未取得。整備モード専用の停止観測 */
 } SyncRotation;
 
 /* 観測元の時刻と連番。再送時に採番し直さない。通信上の形式は規定しない。 */
@@ -80,7 +81,7 @@ typedef struct {
     SyncRotation rotation;
     struct {
         SyncSampleWindow window;
-        bool enabled, motion_seen, stopped_early;
+        bool enabled, motion_seen, stopped_early, initial_blocked;
     } samples;
     bool input_quiet; /* 空キューでの時刻確認後にのみ成立 */
     bool initialized;
@@ -120,6 +121,10 @@ bool engine_sync_service_rotation_allows_locked(EngineSyncService *service, uint
 /* 複数の監視期限を同時に確認する場合は、同じ排他内で読んだ現在時刻を渡す。 */
 bool engine_sync_service_rotation_allows_at_locked(EngineSyncService *service, uint32_t epoch,
                                                    uint32_t now);
+/* 起動番号付きの時刻監視で、NE・取得欠落・回転の履歴がない場合に限る。
+ * 呼出し側が同じ排他内で整備モードと始動防止も別途確認する。 */
+bool engine_sync_service_initial_stop_locked(EngineSyncService *service, uint32_t epoch,
+                                              uint32_t now);
 /* 時刻の信頼性を失った場合に同じ排他内で回転報告を失効させる。 */
 void engine_sync_service_expire_rotation_locked(EngineSyncService *service, uint32_t now);
 /* Single producer ISR only; never call from a second/nested producer. */

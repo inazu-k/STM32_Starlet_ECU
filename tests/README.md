@@ -498,6 +498,17 @@ ctest --test-dir build/sync-host -R "^ts_save_read$" --output-on-failure
 
 CSV外では以前の照合・別起動からの遅延応答、読出し処理の再初期化、範囲の重複・不正長、受信中と受信後のデータ破損、連番・変更回数の上限、診断読出し専用を検査する。起動番号と連番を要求時から正しく保持できるホスト試験であり、実通信での切断検出や応答の対応付けは未検証。
 
+<a id="initial-setup"></a>
+### 起動後にNE未取得のときの初回設定（B案）
+
+```sh
+ctest --test-dir build/check-host -R '^ts_initial_setup$' --output-on-failure
+```
+
+[試験コード](ts_initial_setup_test.c)は[整備モードの許可条件](../Docs_design/ECU_Software_Design.md#619-初回設定の整備モード)を検査する。専用整備モード、始動防止、独立した停止報告、監視健全、出力停止、予約解除の64通りを比較。全条件が成立した1通りで未設定のRAMに3表を一括登録し、残り63通りは開始を拒否する。
+
+復元済みの表ではRAM確定直前と模擬保存の32段階で、正常と12種の異常を検査する。正常33件は確定し、異常396件は確定値と再起動時の復元世代を維持する。異常には整備モード・始動防止の一時解除、NE、取得欠落、回転、停止未確認、二つの報告期限切れ、監視再起動、時計停止、起動番号・世代の不一致を含む。別途、最終排他直前のNE・取得欠落、通常報告への切替と通常運転後の再編集も確認する。停止報告と外部許可は模擬入力。実際の始動防止と通信経由の初回登録は未検証。
+
 <a id="read-window"></a>
 ### 複数要求の遅延・重複と順序逆転
 
@@ -569,7 +580,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全37件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く35件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全38件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く36件になる。
 
 ```sh
 bash tools/check.sh
@@ -591,10 +602,11 @@ ctest --test-dir build/check-host -R '^ts_(readout|edit|burn|ini|uart|uart_ini)$
 
 形式・寸法・CRC・完了印の破損、CRCが正しい不正λ、同世代と世代上限、両記録無効、再送、再起動後の再保存、始動防止の解除、通信断、確定直前のNEと取得欠落も試験する。実ボードのFlashにはアクセスしない。
 
+<a id="win11-vcp"></a>
 ### NUCLEOでの読出し確認（手動・未実施）
 
 1. 負荷と車両配線を切り離したベンチで、[ビルド環境](../Docs_design/Codex_Cloud.md)の `bash tools/check.sh --firmware` が作る `build/check-arm-TS/stm32_starlet_ecu.elf` を対象にする。TS構成は通信のみ有効。試験コマンドはボードへの書込みを行わない。
-2. USART2（PA2 TX、PA3 RX）とPCの接続・電圧・ジャンパを確認する。PC側のポートを他のアプリから解放し、対象のポート名に置き換える。pySerialはこの手動試験だけで使用する。
+2. NUCLEO-F446REのST-LINK USB端子をWindows 11 PCに接続し、仮想COMとUSART2（PA2 TX、PA3 RX）の接続設定を確認する。デバイス マネージャーの「ポート (COM と LPT)」でST-LINKのCOM番号を確認し、他のアプリでポートを閉じる。例の `COM5` を実際の番号に置き換える。pySerialはこの手動試験だけで使用する。
 
 ```sh
 python -m pip install pyserial==3.5
@@ -602,4 +614,4 @@ python tests/ts_ini_test.py --port COM5
 ```
 
 3. 115200 bps・8N1で識別後、108バイトの固定表を32バイトと7バイトに分けて2度読み、全軸・全セルを照合する。署名不一致や応答不足は失敗。切断・再接続後も同じ結果を確認する。通信エラー時は再識別からやり直す。
-4. 次に対象版のTunerStudio MSで試験用.iniの読込みと通信記録を確認する。試験用署名は `Starlet HOST RO 1`。版、経路、要求列、応答長、再接続結果を記録する。試験用.iniの対応版は未確定。書込みやBurnは対象外。
+4. Pythonの試験終了後、試験時に利用可能なTunerStudio MS無料版でプロジェクトを作成する。[試験用.ini](ts_host.ini)を手動指定し、同じCOMポートと115200 bpsを選ぶ。試験用署名は `Starlet HOST RO 1`。無料版の正確な版番号、.iniの読込み結果、COM番号、要求列、応答長、再接続結果を記録する。試験用.iniの対応版は未確定。書込みやBurnは対象外。

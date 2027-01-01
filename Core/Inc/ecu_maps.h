@@ -43,7 +43,7 @@ typedef struct {
     bool configured, editing, diagnostic_only;
     /* 外部条件の報告と確定直前の照合は同期サービスの排他で保護する。 */
     struct {
-        bool enabled, permit_ok, start_inhibited, lost, saving;
+        bool enabled, permit_ok, start_inhibited, lost, saving, service_mode;
         uint32_t valid_ticks;
         SyncSampleWindow window;
     } interlock;
@@ -80,6 +80,10 @@ bool ecu_maps_report_generation(EcuMapStore *store, uint32_t generation,
 /* 起動番号照合時は観測時の起動番号・監視世代の両方が必要。 */
 bool ecu_maps_report_boot_generation(EcuMapStore *store, uint32_t boot_id, uint32_t generation,
                                      EcuInterlockSample sample);
+/* 初回設定のホスト評価用。信頼したECU側の整備モードを同時に観測する。
+ * PCからの指定は不可。通常の報告に戻すと整備モードは解除される。 */
+bool ecu_maps_report_service(EcuMapStore *store, uint32_t boot_id, uint32_t generation,
+                             EcuInterlockSample sample, bool service_mode);
 /* 初期化後と各変化時に加え、期限前にも全条件を再観測する。
  * trueは報告の受理を示す。編集・保存許可は別途判定する。 */
 bool ecu_maps_report_interlock_sample(EcuMapStore *store, EcuInterlockSample sample);
@@ -92,7 +96,8 @@ void ecu_maps_report_interlock(EcuMapStore *store, EcuMapPermit permit, bool sta
 bool ecu_maps_arm_save(EcuMapStore *store);
 /* 停止とNE無入力を確認し、確定値があれば作業領域へ複製する。
  * 無入力の確認には同期サービスの定期実行が必要。独立監視が有効なら
- * 同じ停止期間内の有効な停止報告も必須。外部許可は別途確認する。 */
+ * 同じ停止期間内の有効な停止報告も必須。初回設定では整備モード、
+ * 始動防止とNE未取得時専用の独立停止報告を操作ごとに照合する。 */
 bool ecu_maps_begin(EcuMapStore *store, EcuMapPermit permit);
 /* 復号済みの1表（X軸、Y軸、Y行X列のセルの順）を作業領域へコピーする。
  * countは実際のfloat要素数。通信上の形式は規定しない。失敗時は編集を破棄。 */

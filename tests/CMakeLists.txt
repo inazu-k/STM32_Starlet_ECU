@@ -63,6 +63,7 @@ add_host_test(ts_interlock ts_interlock_tests ts_interlock_test.c ${ts_burn_sour
 add_host_test(ts_interlock_time ts_interlock_time_tests ts_interlock_time_test.c ${ts_burn_sources})
 add_host_test(ts_interlock_restart ts_interlock_restart_tests ts_interlock_restart_test.c ${ts_burn_sources})
 add_host_test(ts_power_cycle ts_power_cycle_tests ts_power_cycle_test.c ${ts_burn_sources})
+add_host_test(ts_initial_setup ts_initial_setup_tests ts_initial_setup_test.c ${ts_burn_sources})
 add_host_test(ts_boot_recovery ts_boot_recovery_tests ts_boot_recovery_test.c ../Core/Src/sync_boot.c ${ts_burn_sources})
 add_host_test(ts_boot_checkpoint ts_boot_checkpoint_tests ts_boot_checkpoint_test.c ../Core/Src/sync_boot.c ${ts_burn_sources})
 add_host_test(ts_boot_diagnostics ts_boot_diagnostics_tests ts_boot_diagnostics_test.c ../Core/Src/sync_boot.c ${ts_burn_sources})
@@ -90,6 +91,6 @@ add_host_test(model_boundary model_boundary_tests
 
 # ADC試験では実機用main.hよりHALスタブを優先する。
 target_include_directories(sensor_tests BEFORE PRIVATE stubs)
-foreach(target ts_read_window_tests ts_save_read_tests ts_save_retry_tests ts_boot_maps_tests ts_boot_diagnostics_tests ts_boot_checkpoint_tests ts_boot_recovery_tests ts_power_cycle_tests ts_interlock_restart_tests ts_interlock_time_tests ts_interlock_tests ts_rotation_sample_tests ts_rotation_tests ts_burn_tests ts_edit_tests ts_uart_tests ts_readout_tests ecu_model_tests ecu_maps_tests ecu_regression_tests model_boundary_tests injection_sync_tests injection_fuel_tests ignition_plan_tests engine_simulation_tests engine_timing_tests)
+foreach(target ts_initial_setup_tests ts_read_window_tests ts_save_read_tests ts_save_retry_tests ts_boot_maps_tests ts_boot_diagnostics_tests ts_boot_checkpoint_tests ts_boot_recovery_tests ts_power_cycle_tests ts_interlock_restart_tests ts_interlock_time_tests ts_interlock_tests ts_rotation_sample_tests ts_rotation_tests ts_burn_tests ts_edit_tests ts_uart_tests ts_readout_tests ecu_model_tests ecu_maps_tests ecu_regression_tests model_boundary_tests injection_sync_tests injection_fuel_tests ignition_plan_tests engine_simulation_tests engine_timing_tests)
     target_link_libraries(${target} PRIVATE m)
 endforeach()

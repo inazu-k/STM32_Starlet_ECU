@@ -50,6 +50,7 @@ cases = {
     'ts_interlock_time': ['tests/ts_interlock_time_test.c', *ts_burn_sources],
     'ts_interlock_restart': ['tests/ts_interlock_restart_test.c', *ts_burn_sources],
     'ts_power_cycle': ['tests/ts_power_cycle_test.c', *ts_burn_sources],
+    'ts_initial_setup': ['tests/ts_initial_setup_test.c', *ts_burn_sources],
     'ts_boot_recovery': ['tests/ts_boot_recovery_test.c', 'Core/Src/sync_boot.c', *ts_burn_sources],
     'ts_boot_checkpoint': ['tests/ts_boot_checkpoint_test.c', 'Core/Src/sync_boot.c', *ts_burn_sources],
     'ts_boot_diagnostics': ['tests/ts_boot_diagnostics_test.c', 'Core/Src/sync_boot.c', *ts_burn_sources],

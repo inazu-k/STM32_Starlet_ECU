@@ -76,12 +76,15 @@ static bool permitted(EcuMapPermit permit)
     return permit.monitoring_ok && permit.outputs_off && permit.reservations_clear;
 }
 
-static void set_interlock_locked(EcuMapStore *s, EcuMapPermit permit, bool start_inhibited)
+static void set_interlock_locked(EcuMapStore *s, EcuMapPermit permit, bool start_inhibited,
+                                 bool service_mode)
 {
+    if (s->interlock.service_mode != service_mode) s->interlock.lost = true;
+    s->interlock.service_mode = service_mode;
     s->interlock.permit_ok = permitted(permit);
     s->interlock.start_inhibited = start_inhibited;
     /* 操作の間に復帰しても、進行中の編集・保存の失効を取り消さない。 */
-    if (!s->interlock.permit_ok || (s->interlock.saving && !start_inhibited))
+    if (!s->interlock.permit_ok || ((s->interlock.saving || service_mode) && !start_inhibited))
         s->interlock.lost = true;
 }
 
@@ -95,7 +98,7 @@ static void check_clock_locked(EcuMapStore *s, uint32_t now)
     if (ref - s->watch.reference_tick >= c.stall_ticks ||
         now - s->watch.ne_tick > INT32_MAX) {
         s->watch.clock_fault = true;
-        set_interlock_locked(s, (EcuMapPermit){0}, false);
+        set_interlock_locked(s, (EcuMapPermit){0}, false, false);
         engine_sync_service_expire_rotation_locked(s->sync, now);
     } else if (now != s->watch.ne_tick) {
         s->watch.ne_tick = now;
@@ -112,7 +115,7 @@ uint32_t ecu_maps_restart_interlock(EcuMapStore *s)
     check_clock_locked(s, now);
     /* 時計異常から復旧する前に届いた回転報告も引き継がない。 */
     if (s->watch.clock_fault) engine_sync_service_expire_rotation_locked(s->sync, now);
-    set_interlock_locked(s, (EcuMapPermit){0}, false);
+    set_interlock_locked(s, (EcuMapPermit){0}, false, false);
     /* 旧報告と同じ世代番号を再発行しない。最大値は使用禁止。 */
     if (s->watch.generation != UINT32_MAX) ++s->watch.generation;
     s->watch.clock_fault = s->watch.generation == UINT32_MAX;
@@ -141,7 +144,7 @@ static void expire_interlock_locked(EcuMapStore *s, uint32_t now)
     check_clock_locked(s, now);
     uint32_t valid = s->interlock.valid_ticks;
     if (valid && now - s->interlock.window.after_tick >= valid) {
-        set_interlock_locked(s, (EcuMapPermit){0}, false);
+        set_interlock_locked(s, (EcuMapPermit){0}, false, false);
         s->interlock.window.after_tick = now - valid;
     }
 }
@@ -156,7 +159,7 @@ void ecu_maps_poll_interlock(EcuMapStore *s)
 }
 
 static bool report_sample(EcuMapStore *s, uint32_t boot_id, uint32_t generation,
-                          EcuInterlockSample sample, bool tagged)
+                          EcuInterlockSample sample, bool tagged, bool service_mode)
 {
     if (!s || !s->interlock.enabled) return false;
     SyncPlatform p = s->sync->platform;
@@ -167,15 +170,15 @@ static bool report_sample(EcuMapStore *s, uint32_t boot_id, uint32_t generation,
     /* 旧世代の報告では現世代の連番を進めない。 */
     bool current = s->watch.clock.now ? tagged && generation && !s->watch.clock_fault &&
                                        generation == s->watch.generation : !tagged;
-    bool ok = current && boot_id == s->sync->boot_id && s->interlock.valid_ticks &&
-              sync_sample_check(window, now, s->interlock.valid_ticks, sample.observed_tick,
-                                sample.sequence) == SYNC_SAMPLE_OK;
+    bool ok = current && (!service_mode || boot_id) && boot_id == s->sync->boot_id &&
+              s->interlock.valid_ticks && sync_sample_check(window, now, s->interlock.valid_ticks,
+                  sample.observed_tick, sample.sequence) == SYNC_SAMPLE_OK;
     if (ok) {
         window->after_tick = sample.observed_tick;
-        set_interlock_locked(s, sample.permit, sample.start_inhibited);
+        set_interlock_locked(s, sample.permit, sample.start_inhibited, service_mode);
     } else {
         window->after_tick = now;
-        set_interlock_locked(s, (EcuMapPermit){0}, false);
+        set_interlock_locked(s, (EcuMapPermit){0}, false, false);
     }
     p.leave(p.context, key);
     return ok;
@@ -183,18 +186,24 @@ static bool report_sample(EcuMapStore *s, uint32_t boot_id, uint32_t generation,
 
 bool ecu_maps_report_generation(EcuMapStore *s, uint32_t generation, EcuInterlockSample sample)
 {
-    return report_sample(s, 0, generation, sample, true);
+    return report_sample(s, 0, generation, sample, true, false);
 }
 
 bool ecu_maps_report_boot_generation(EcuMapStore *s, uint32_t boot_id, uint32_t generation,
                                      EcuInterlockSample sample)
 {
-    return report_sample(s, boot_id, generation, sample, true);
+    return report_sample(s, boot_id, generation, sample, true, false);
+}
+
+bool ecu_maps_report_service(EcuMapStore *s, uint32_t boot_id, uint32_t generation,
+                             EcuInterlockSample sample, bool service_mode)
+{
+    return report_sample(s, boot_id, generation, sample, true, service_mode);
 }
 
 bool ecu_maps_report_interlock_sample(EcuMapStore *s, EcuInterlockSample sample)
 {
-    return report_sample(s, 0, 0, sample, false);
+    return report_sample(s, 0, 0, sample, false, false);
 }
 
 void ecu_maps_report_interlock(EcuMapStore *s, EcuMapPermit permit, bool start_inhibited)
@@ -205,9 +214,9 @@ void ecu_maps_report_interlock(EcuMapStore *s, EcuMapPermit permit, bool start_i
     if (s->interlock.valid_ticks) {
         /* 時刻なしの報告を混用した場合は許可を失効させる。 */
         s->interlock.window.after_tick = p.now(p.context);
-        set_interlock_locked(s, (EcuMapPermit){0}, false);
+        set_interlock_locked(s, (EcuMapPermit){0}, false, false);
     } else {
-        set_interlock_locked(s, permit, start_inhibited);
+        set_interlock_locked(s, permit, start_inhibited, false);
     }
     p.leave(p.context, key);
 }
@@ -216,7 +225,7 @@ static bool interlock_ok_locked(const EcuMapStore *s)
 {
     return !s->interlock.enabled ||
            (s->interlock.permit_ok && !s->interlock.lost &&
-            (!s->interlock.saving || s->interlock.start_inhibited));
+            (!(s->interlock.saving || s->interlock.service_mode) || s->interlock.start_inhibited));
 }
 
 bool ecu_maps_arm_save(EcuMapStore *s)
@@ -255,10 +264,18 @@ static bool allowed(EcuMapStore *s, EcuMapPermit permit)
     if (s->interlock.enabled) {
         SyncPlatform p = s->sync->platform;
         uint32_t key = p.enter(p.context);
-        if (s->interlock.valid_ticks) expire_interlock_locked(s, p.now(p.context));
+        uint32_t now = s->interlock.valid_ticks ? p.now(p.context) : 0;
+        if (s->interlock.valid_ticks) expire_interlock_locked(s, now);
         /* 新しい編集だけが過去の失効を解除できる。初回報告前は許可しない。 */
         if (!s->editing && s->interlock.permit_ok) s->interlock.lost = false;
         bool ok = interlock_ok_locked(s);
+        if (s->interlock.service_mode) {
+            /* 通常停止と初回設定を同じ編集の途中で切り替えない。 */
+            if (!s->editing) s->rotation_epoch = s->sync->rotation_epoch;
+            ok = ok && engine_sync_service_initial_stop_locked(s->sync, s->rotation_epoch, now);
+            p.leave(p.context, key);
+            return ok;
+        }
         p.leave(p.context, key);
         if (!ok) return false;
     }
@@ -384,7 +401,9 @@ bool ecu_maps_commit_marked(EcuMapStore *s, EcuMapPermit permit,
         ok = !s->diagnostic_only && !s->sync->boot_read_only && interlock_ok_locked(s) &&
              (!s->interlock.enabled || s->interlock.saving == (marker != NULL)) &&
              s->sync->count == 0 && !s->sync->loss_pending &&
-             engine_sync_service_rotation_allows_at_locked(s->sync, s->rotation_epoch, now);
+             (s->interlock.service_mode
+                ? engine_sync_service_initial_stop_locked(s->sync, s->rotation_epoch, now)
+                : engine_sync_service_rotation_allows_at_locked(s->sync, s->rotation_epoch, now));
         if (ok) {
             if (marker && *marker != value) *marker = value;
             if (s->written) {
