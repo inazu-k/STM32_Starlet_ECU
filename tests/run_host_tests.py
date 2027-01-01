@@ -75,3 +75,5 @@ with tempfile.TemporaryDirectory(prefix='starlet-tests-') as tmp:
         subprocess.run([binary], check=True)
         if name in ('ts_readout', 'ts_uart'):
             subprocess.run([sys.executable, 'tests/ts_ini_test.py', binary], cwd=root, check=True)
+        if name == 'ts_uart':
+            subprocess.run([sys.executable, 'tests/ts_resync_test.py', binary], cwd=root, check=True)

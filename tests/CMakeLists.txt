@@ -80,6 +80,8 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME ts_ini COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/ts_ini_test.py" "$<TARGET_FILE:ts_readout_tests>")
+    add_test(NAME ts_resync COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ts_resync_test.py" "$<TARGET_FILE:ts_uart_tests>")
     add_test(NAME ts_uart_ini COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/ts_ini_test.py" "$<TARGET_FILE:ts_uart_tests>")
 endif()

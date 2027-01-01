@@ -19,24 +19,44 @@ expected = {
 }
 
 
-def serial_read(port, requests, signature):
-    import serial  # 実ポートを指定した場合のみ必要
+def exchange(uart, request, length, signature):
+    # 未要求のバイトが見える場合は次の要求に流用しない。遅延中のデータは検出できない。
+    if uart.in_waiting:
+        raise ValueError("Unexpected bytes before request")
+    if uart.write(request) != len(request):
+        raise TimeoutError(f"Short write: {request.hex()}")
+    data = uart.read(length)
+    if len(data) != length:
+        raise TimeoutError(f"{request.hex()}: {len(data)}/{length} bytes")
+    if uart.in_waiting:
+        raise ValueError(f"Unexpected bytes after {request.hex()}")
+    if request == b"ID" and data != signature:
+        raise ValueError(f"Unexpected bench signature {data!r}")
+    return data
 
-    result = bytearray()
-    with serial.Serial(port, 115200, timeout=1, write_timeout=1) as uart:
-        uart.reset_input_buffer()
-        for request, n in requests:
-            uart.write(request)
-            data = uart.read(n)
-            if len(data) != n:
-                raise TimeoutError(f"{request.hex()}: {len(data)}/{n} bytes")
-            if request == b"ID" and data != signature:
-                raise ValueError(f"Unexpected bench signature {data!r}")
-            result.extend(data)
+
+def read_pass(uart, requests, signature):
+    # 先頭の識別から1件ずつ送る。途中で失敗したページを返さない。
+    return b"".join(exchange(uart, cmd, n, signature) for cmd, n in requests)
+
+
+def read_twice(uart, passes, signature):
+    first, second = passes
+    result = read_pass(uart, first, signature)
+    if read_pass(uart, second, signature) != result:
+        raise ValueError("Readback changed between passes")
     return result
 
 
-def check(binary, port):
+def serial_read(port, passes, signature):
+    import serial  # 実ポートを指定した場合のみ必要
+
+    with serial.Serial(port, 115200, timeout=1, write_timeout=1) as uart:
+        uart.reset_input_buffer()
+        return read_twice(uart, passes, signature)
+
+
+def read_plan():
     if not __debug__:
         raise RuntimeError("ts_ini_test requires Python assertions")
     text = Path(__file__).with_name("ts_host.ini").read_text(encoding="ascii")
@@ -62,20 +82,30 @@ def check(binary, port):
     # 最大長と、F32の途中で分割する長さで全ページを再構成する。
     assert (query, signature, prefix) == (b"ID", b"Starlet HOST RO 1", b"M1")
     assert (size, block, order) == (108, 32, ">")
-    requests = []
+    passes = []
     for step in (block, 7):
-        requests.append((query, len(signature)))
+        requests = [(query, len(signature))]
         for start in range(0, size, step):
             count = min(step, size - start)
             requests.append((prefix + struct.pack(order + "HH", start, count), count))
+        passes.append(requests)
+    return constants, order, signature, passes
+
+
+def check(binary, port):
+    constants, order, signature, passes = read_plan()
+    size = int(constants["pageSize"])
     if port is not None:
-        result = serial_read(port, requests, signature)
+        result = serial_read(port, passes, signature)
     else:
-        stream = b"".join(request for request, _ in requests)
+        stream = b"".join(request for requests in passes for request, _ in requests)
         result = subprocess.run([binary, "--stdio"], input=stream,
                                 stdout=subprocess.PIPE, check=True, timeout=10).stdout
-    page = result[len(signature):len(signature) + size]
-    assert len(page) == size and result == (signature + page) * 2
+        length = len(signature) + size
+        assert len(result) == 2 * length and result[:length] == result[length:]
+        result = result[:length]
+    page = result[len(signature):]
+    assert len(page) == size and result.startswith(signature)
     pos = 0
     for name, (unit, shape, values) in expected.items():
         fields = next(csv.reader([constants[name]], skipinitialspace=True))
@@ -84,6 +114,8 @@ def check(binary, port):
         pos += 4 * len(values)
     assert pos == size
     print("ts_ini: signature and all three maps passed")
+    if port is not None:
+        print("Read-only fixture check. Response freshness and persistent storage not verified.")
 
 
 if __name__ == "__main__":
