@@ -14,6 +14,13 @@ typedef struct {
     bool reservations_clear;
 } EcuMapPermit;
 
+/* 全条件を一度に観測する。再送で時刻と連番を更新しない。 */
+typedef struct {
+    EcuMapPermit permit;
+    bool start_inhibited;
+    uint32_t observed_tick, sequence;
+} EcuInterlockSample;
+
 /* main専用。以下の内部状態と貸し出したRAMを呼出し側から変更しない。 */
 typedef struct {
     EngineSyncService *sync;
@@ -27,6 +34,8 @@ typedef struct {
     /* 外部条件の報告と確定直前の照合は同期サービスの排他で保護する。 */
     struct {
         bool enabled, permit_ok, start_inhibited, lost, saving;
+        uint32_t valid_ticks;
+        SyncSampleWindow window;
     } interlock;
 } EcuMapStore;
 
@@ -37,6 +46,15 @@ bool ecu_maps_init(EcuMapStore *store, EngineSyncService *sync,
 /* ホスト評価用。操作時の許可に加え、外部条件の報告を必須にする。 */
 bool ecu_maps_init_guarded(EcuMapStore *store, EngineSyncService *sync,
                            const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count);
+/* 時刻付き外部監視のホスト評価用。有効期間はNE時計の1～INT32_MAX tick。 */
+bool ecu_maps_init_timed(EcuMapStore *store, EngineSyncService *sync,
+                         const EcuMapShape shapes[ECU_MAP_COUNT], float *ram, size_t count,
+                         uint32_t valid_ticks);
+/* 初期化後と各変化時に加え、期限前にも全条件を再観測する。
+ * trueは報告の受理を示す。編集・保存許可は別途判定する。 */
+bool ecu_maps_report_interlock_sample(EcuMapStore *store, EcuInterlockSample sample);
+/* 待機中も有効期間より短い間隔で呼ぶ。期限は延長しない。 */
+void ecu_maps_poll_interlock(EcuMapStore *store);
 /* 初期化後と条件の変化ごとに最新の全条件を通知する。未確認はfalse。
  * 同期サービスの排他外から呼ぶ。未通知の変化は検出できない。 */
 void ecu_maps_report_interlock(EcuMapStore *store, EcuMapPermit permit, bool start_inhibited);

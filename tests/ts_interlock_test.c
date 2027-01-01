@@ -1,14 +1,7 @@
-#include "ts_burn_fixture.h"
+#include "ts_interlock_fixture.h"
 
 enum { MONITOR = 1, OUTPUT = 2, RESERVED = 4, START = 8 };
-typedef enum {
-    BEGIN, POLL, WRITE, READ, APPLY, BURN, ERASE, HEADER, DATA, CRC, VERIFY, FINISH
-} Stage;
 typedef enum { HELD, PULSE, LATE, LATE_PULSE } Timing;
-static const char *stages[] = {
-    "begin", "poll", "write", "read", "apply", "burn", "erase", "header",
-    "data", "crc", "verify", "finish"
-};
 static const char *timings[] = {"held", "pulse", "late", "late_pulse"};
 
 static TsEditContext conditions(unsigned lost)
@@ -23,37 +16,10 @@ static void report(Fixture *f, unsigned lost)
     ecu_maps_report_interlock(&f->store, conditions(lost).permit, !(lost & START));
 }
 
-/* 回転中にNEが途絶え、独立監視が新しい時刻・連番で停止を誤報し続ける。 */
 static void false_stop(Bench *b, bool guarded)
 {
-    setup(b);
-    save(b, 0);
-    Fixture *f = &b->f;
-    init(f);
-    SyncPlatform platform = {enter,leave,now,f};
-    assert(engine_sync_service_init_sampled(&f->sync, (SyncConfig){100,2000,3000},
-                                             platform, (SyncChecks){0}, 1000));
-    if (guarded)
-        assert(ecu_maps_init_guarded(&f->store, &f->sync, profile.shapes, f->ram, 2 * WORDS));
-    assert(ts_storage_restore(&b->media, &f->store) == 1);
-    for (unsigned i = 0; i < 2; ++i) {
-        f->tick += 1000;
-        engine_sync_service_push_isr(&f->sync, f->tick, false, false);
-        engine_sync_service_run(&f->sync);
-    }
-    SyncRotationSample moving = {SYNC_ROTATION_MOVING, f->tick, 1};
-    assert(engine_sync_service_report_sample(&f->sync, moving) == SYNC_ROTATION_MOVING);
-    for (unsigned i = 0; i < 6; ++i) {
-        f->tick += 500;
-        engine_sync_service_run(&f->sync);
-    }
-    for (unsigned seq = 2; seq <= 4; ++seq) {
-        f->tick += 100;
-        SyncRotationSample stopped = {SYNC_ROTATION_STOPPED, f->tick, seq};
-        assert(engine_sync_service_report_sample(&f->sync, stopped) == SYNC_ROTATION_STOPPED);
-    }
-    if (guarded) assert(!begin(f, ready)); /* 初回の外部報告前 */
-    report(f, 0);
+    setup_false_stop(b, guarded, 0, 0);
+    report(&b->f, 0);
 }
 
 /* 最後の排他区間に入る直前、操作引数の取得後に割込み相当の通知を入れる。 */
@@ -74,16 +40,7 @@ static bool attempt(Stage stage, Timing timing, unsigned lost, bool guarded)
     false_stop(&b, guarded);
     Fixture *f = &b.f;
     uint8_t page[PAGE] = {0};
-    if (stage != BEGIN) prepare(&b, 1);
-    if (stage >= APPLY) read_all(f, page);
-    if (stage >= ERASE) {
-        assert(ts_burn_begin(&b.burn, &b.media, &f->edit, ready, true, page, PAGE));
-        advance_to(&b, (TsBurnPhase)(TS_BURN_ERASE + stage - ERASE));
-        if (stage == DATA) { /* 途中まで書いた記録を残す */
-            for (unsigned i = 0; i < WORDS / 2; ++i)
-                assert(ts_burn_step(&b.burn, ready, true) == TS_BURN_PENDING);
-        }
-    }
+    prepare_stage(&b, stage, page);
 
     TsEditContext ctx = ready;
     bool inhibited = true;
@@ -103,26 +60,7 @@ static bool attempt(Stage stage, Timing timing, unsigned lost, bool guarded)
         f->interrupt_at = guarded ? 5 : 3;
     }
 
-    bool accepted;
-    const float cell = 77;
-    const uint8_t request[] = {'M','1',0,0,0,4};
-    switch (stage) {
-    case BEGIN: accepted = begin(f, ctx); break;
-    case POLL: accepted = ts_edit_poll(&f->edit, ctx); break;
-    case WRITE:
-        accepted = ts_edit_write(&f->edit, ctx, ECU_MAP_VE, ECU_MAP_CELLS, 3, &cell, 1);
-        break;
-    case READ:
-        accepted = ts_edit_read(&f->edit, ctx, request, sizeof request, page, 4) == 4;
-        break;
-    case APPLY: accepted = ts_edit_apply(&f->edit, ctx, page, PAGE); break;
-    case BURN:
-        accepted = ts_burn_begin(&b.burn, &b.media, &f->edit, ctx, inhibited, page, PAGE);
-        break;
-    default:
-        accepted = ts_burn_step(&b.burn, ctx, inhibited) != TS_BURN_FAILED;
-        break;
-    }
+    bool accepted = operate(&b, stage, page, ctx, inhibited);
     assert(!f->interrupt_at);
     assert(accepted == (!guarded && timing != HELD));
     if (accepted) {

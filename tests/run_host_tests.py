@@ -47,6 +47,7 @@ cases = {
     'ts_rotation': ['tests/ts_rotation_test.c', *ts_burn_sources],
     'ts_rotation_sample': ['tests/ts_rotation_sample_test.c', *ts_burn_sources],
     'ts_interlock': ['tests/ts_interlock_test.c', *ts_burn_sources],
+    'ts_interlock_time': ['tests/ts_interlock_time_test.c', *ts_burn_sources],
     'ts_uart': ['tests/ts_uart_test.c', 'Core/Src/ts_bench.c', 'Core/Src/ts_uart_board.c',
                 'Core/Src/ts_readout.c', 'Core/Src/ecu_maps.c', 'Core/Src/ecu_model.c',
                 'Core/Src/engine_sync.c', 'Core/Src/engine_sync_service.c'],

@@ -18,8 +18,8 @@ static void set_rotation(EngineSyncService *s, SyncRotation next)
 static void expire_rotation(EngineSyncService *s, uint32_t now)
 {
     /* 比較に必要な下限だけ残し、長時間停止中の時計周回をまたぐ。 */
-    if (s->samples.enabled && now - s->samples.after_tick > s->rotation_valid_ticks)
-        s->samples.after_tick = now - s->rotation_valid_ticks;
+    if (s->samples.enabled && now - s->samples.window.after_tick > s->rotation_valid_ticks)
+        s->samples.window.after_tick = now - s->rotation_valid_ticks;
     if ((s->rotation == SYNC_ROTATION_STOPPED || s->rotation == SYNC_ROTATION_MOVING) &&
         now - s->rotation_tick >= s->rotation_valid_ticks)
         set_rotation(s, SYNC_ROTATION_EXPIRED);
@@ -59,7 +59,7 @@ static bool poll_empty(EngineSyncService *s)
     if (!s->input_quiet && !core->have_ne && core->fault == SYNC_TIMEOUT &&
         !core->capture_uncertain && now - core->last_edge_tick >= core->config.stop_timeout_ticks) {
         s->input_quiet = true;
-        if (s->samples.enabled) s->samples.after_tick = now;
+        if (s->samples.enabled) s->samples.window.after_tick = now;
     }
     return stopped;
 }
@@ -122,27 +122,18 @@ bool engine_sync_service_init_sampled(EngineSyncService *s, SyncConfig config,
         return false;
     s->samples.enabled = true;
     uint32_t key = platform.enter(platform.context);
-    s->samples.after_tick = platform.now(platform.context);
+    s->samples.window.after_tick = platform.now(platform.context);
     platform.leave(platform.context, key);
     return true;
 }
 
-/* 連番の逆行や重複で基準を巻き戻さない。欠番時は当該観測を拒否し、
- * 以後の新しい観測で再開できるよう連番だけを進める。 */
 static SyncRotation sample_locked(EngineSyncService *s, SyncRotationSample sample, uint32_t now)
 {
-    uint32_t step = sample.sequence - s->samples.sequence;
-    if (s->samples.have_sequence && (!step || step > INT32_MAX))
-        return SYNC_ROTATION_FAULT;
-    bool gap = s->samples.have_sequence && step != 1;
-    s->samples.sequence = sample.sequence;
-    s->samples.have_sequence = true;
-    if (gap) return SYNC_ROTATION_FAULT;
-
+    SyncSampleResult result = sync_sample_check(&s->samples.window, now, s->rotation_valid_ticks,
+                                                sample.observed_tick, sample.sequence);
+    if (result == SYNC_SAMPLE_EXPIRED) return SYNC_ROTATION_EXPIRED;
+    if (result != SYNC_SAMPLE_OK) return SYNC_ROTATION_FAULT;
     uint32_t age = now - sample.observed_tick;
-    if (age > INT32_MAX) return SYNC_ROTATION_FAULT;
-    if (age >= s->rotation_valid_ticks) return SYNC_ROTATION_EXPIRED;
-    if (age >= now - s->samples.after_tick) return SYNC_ROTATION_FAULT;
     if (sample.state == SYNC_ROTATION_MOVING) {
         /* 同じ運転期間にNEと独立監視の両方で回転を観測する。 */
         uint32_t since_ne = now - s->core.last_tick;
@@ -175,9 +166,9 @@ SyncRotation engine_sync_service_report_sample(EngineSyncService *s, SyncRotatio
     /* 失効後は、拒否した時刻以前に取得された停止報告では復帰させない。 */
     if (state == SYNC_ROTATION_STOPPED || state == SYNC_ROTATION_MOVING) {
         s->rotation_tick = sample.observed_tick;
-        s->samples.after_tick = sample.observed_tick;
+        s->samples.window.after_tick = sample.observed_tick;
     } else {
-        s->samples.after_tick = now;
+        s->samples.window.after_tick = now;
     }
     s->platform.leave(s->platform.context, key);
     return state;
@@ -191,7 +182,7 @@ void engine_sync_service_report_rotation(EngineSyncService *s, SyncRotation stat
     expire_rotation(s, now);
     if (s->samples.enabled) {
         state = SYNC_ROTATION_FAULT;
-        s->samples.after_tick = now;
+        s->samples.window.after_tick = now;
     } else if (state == SYNC_ROTATION_STOPPED) {
         /* 以前の停止期間や未処理のNEより前の報告を次の編集に持ち越さない。 */
         if (!s->input_quiet || s->count || s->loss_pending) state = SYNC_ROTATION_UNKNOWN;
@@ -207,7 +198,15 @@ bool engine_sync_service_rotation_allows_locked(EngineSyncService *s, uint32_t e
 {
     if (!s || !s->initialized) return false;
     if (!s->rotation_valid_ticks) return true;
-    expire_rotation(s, s->platform.now(s->platform.context));
+    return engine_sync_service_rotation_allows_at_locked(s, epoch, s->platform.now(s->platform.context));
+}
+
+bool engine_sync_service_rotation_allows_at_locked(EngineSyncService *s, uint32_t epoch,
+                                                   uint32_t now)
+{
+    if (!s || !s->initialized) return false;
+    if (!s->rotation_valid_ticks) return true;
+    expire_rotation(s, now);
     return s->rotation == SYNC_ROTATION_STOPPED && epoch != UINT32_MAX &&
            epoch == s->rotation_epoch;
 }

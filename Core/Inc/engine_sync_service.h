@@ -2,6 +2,7 @@
 #define ENGINE_SYNC_SERVICE_H
 
 #include "engine_sync.h"
+#include "sync_sample.h"
 
 #define SYNC_QUEUE_CAPACITY 64U
 
@@ -70,8 +71,8 @@ typedef struct {
     uint32_t rotation_valid_ticks, rotation_tick, rotation_epoch;
     SyncRotation rotation;
     struct {
-        uint32_t sequence, after_tick;
-        bool enabled, have_sequence, motion_seen, stopped_early;
+        SyncSampleWindow window;
+        bool enabled, motion_seen, stopped_early;
     } samples;
     bool input_quiet; /* 空キューでの時刻確認後にのみ成立 */
     bool initialized;
@@ -100,6 +101,9 @@ SyncRotation engine_sync_service_report_sample(EngineSyncService *service,
 void engine_sync_service_report_rotation(EngineSyncService *service, SyncRotation state);
 /* 設定確定直前の再確認用。呼出し側がplatformの排他を保持すること。 */
 bool engine_sync_service_rotation_allows_locked(EngineSyncService *service, uint32_t epoch);
+/* 複数の監視期限を同時に確認する場合は、同じ排他内で読んだ現在時刻を渡す。 */
+bool engine_sync_service_rotation_allows_at_locked(EngineSyncService *service, uint32_t epoch,
+                                                   uint32_t now);
 /* Single producer ISR only; never call from a second/nested producer. */
 void engine_sync_service_push_isr(EngineSyncService *service, uint32_t tick,
                                   bool g1, bool g2);
