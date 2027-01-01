@@ -42,4 +42,44 @@ SyncBootResult sync_boot_init_checked(EngineSyncService *service, SyncConfig con
                                       SyncPlatform platform, SyncChecks checks, uint32_t valid_ticks,
                                       const SyncBootMedia *media, const SyncBootCheckpoint *checkpoint);
 
+/* その起動で最初に検出した異常。物理的な故障箇所や更新の成否は推定しない。 */
+typedef enum {
+    SYNC_BOOT_FAULT_NONE,
+    SYNC_BOOT_FAULT_CONFIG,
+    SYNC_BOOT_FAULT_MEDIA,
+    SYNC_BOOT_FAULT_RECORD_PARITY,
+    SYNC_BOOT_FAULT_RECORD_ORDER,
+    SYNC_BOOT_FAULT_EXHAUSTED,
+    SYNC_BOOT_FAULT_COUNTER_MISSING,
+    SYNC_BOOT_FAULT_COUNTER_READ,
+    SYNC_BOOT_FAULT_COUNTER_MISMATCH,
+    SYNC_BOOT_FAULT_RECORD_WRITE,
+    SYNC_BOOT_FAULT_RECORD_VERIFY,
+    SYNC_BOOT_FAULT_COUNTER_ADVANCE,
+    SYNC_BOOT_FAULT_COUNTER_VERIFY
+} SyncBootFault;
+
+typedef enum {
+    SYNC_BOOT_CHECK,  /* 初期化と保持値の検査 */
+    SYNC_BOOT_RESUME, /* 前回の未完了分を確定 */
+    SYNC_BOOT_ISSUE,  /* 新しい番号を確定 */
+    SYNC_BOOT_DONE
+} SyncBootStage;
+
+typedef struct {
+    SyncBootResult result;
+    SyncBootStage stage;
+    SyncBootFault fault;
+} SyncBootReport;
+
+/* 各初期化APIの詳細版。同じ起動ではどちらか一方だけを呼ぶ。
+ * 原因の参照には戻り値を保持する。再呼出しは次の起動として扱う。 */
+SyncBootReport sync_boot_init_report(EngineSyncService *service, SyncConfig config,
+                                     SyncPlatform platform, SyncChecks checks, uint32_t valid_ticks,
+                                     const SyncBootMedia *media);
+SyncBootReport sync_boot_init_checked_report(EngineSyncService *service, SyncConfig config,
+                                             SyncPlatform platform, SyncChecks checks,
+                                             uint32_t valid_ticks, const SyncBootMedia *media,
+                                             const SyncBootCheckpoint *checkpoint);
+
 #endif

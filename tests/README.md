@@ -397,6 +397,33 @@ ctest --test-dir build/sync-host -R "^ts_boot_checkpoint$" --output-on-failure
 
 CSV外で、4語と独立カウンタの書込み直後に2回連続で電源を切る全35経路を検査する。未完了分を補う途中も含め、診断読出し、次回起動での番号発行、監視再確立・再識別後の編集、保存と復元を確認する。カウンタの欠落、読出し失敗、更新拒否、値が進まない場合、更新中の照合記録破損、番号上限も検査する。
 
+<a id="boot-diagnostics"></a>
+### 起動時の診断と復旧
+
+```sh
+ctest --test-dir build/sync-host -R "^ts_boot_diagnostics$" --output-on-failure
+./build/sync-host/ts_boot_diagnostics_tests --csv > build/sync-host/boot-diagnostics.csv
+```
+
+[試験コード](ts_boot_diagnostics_test.c)では、番号1を公開した状態から番号2の記録を始め、更新前と各語の書込み直後の5状態から[診断付きの初期化](../Docs_design/ECU_Software_Design.md#614-起動時の診断と復旧)を試す。独立カウンタは開始時に1。各試行で、最初の異常の種類と段階、番号の非公開、検証済み3表の全バイトの診断読出し、編集・保存・制御用の表取得の禁止を確認する。
+
+| CSVの `scenario` | 件数 | 検出した異常 `fault` | 復旧に必要だった処置 |
+|---|---:|---|---|
+| `bit_flip` | 640 | `record_parity` | 破損前の記録を再提供 |
+| `out_of_order` | 1 | `record_order` | 片側の巻戻しを復元 |
+| `rollback` | 1 | `counter_mismatch` | 両記録の巻戻しを復元 |
+| `write_refuse`, `write_cut` | 各26 | `record_write` | 書込み前・直後の失敗を解消して再起動 |
+| `write_damage`, `late_damage` | 26、9 | `record_verify` | 書込み直後・カウンタ更新中の破損を復元 |
+| `read_fail` | 14 | `counter_read` | 初回読出し・更新後の読戻しを回復して再起動 |
+| `refuse`, `commit_fail` | 各9 | `counter_advance` | 更新前・直後の失敗を解消して再起動 |
+| `no_progress` | 9 | `counter_verify` | 成功応答でも値が進まない異常を解消して再起動 |
+
+- `phase` は試験開始前に記録済みの語数（0～4）。`position` は反転ビット番号（0～127、主予約・照合予約・主確定・照合確定の順）、または対象操作の何回目か（1始まり）。巻戻しでは0。
+- `stage` は初期検査（`check`）647件、未完了分の補完（`resume`）38件、新規発行（`issue`）85件。`counter_after_failure` は試験側が観測した保持値。更新失敗時に起動処理が値を把握できるとは限らない。
+- `records_restored=0` の93件は障害解消後の次回起動で復旧。`1` の677件は障害の注入を止めても再起動時に再び読出し専用となり、試験側で正しい両記録を再提供した。全件で `recovered_id` の発行後、監視再確立、再識別、別の変更の保存と復元を確認する。
+
+CSV外で同期設定異常、媒体やカウンタの欠落、番号の上限、複数回続く読出し失敗・更新拒否を検査する。実機の記録修復や通信での解除手順は未決。
+
 ### 500 rpmでの方式切替と判定遅れ
 
 [engine_threshold_test.c](engine_threshold_test.c)は499・500・501 rpm一定と、480→500、520→500、499↔501、480↔520 rpmの9条件。49番目（0始まり）から速度を切り替える。取得時刻のジッタなし1回と±5・±20 µs各16回で計297試行。各入力を4方式で判定し、同期成立直後の25～120番を比較する。現行方式は統合シミュレーションの実際の噴射方式とも照合し、他の3方式は回転状態の判定だけを比較する。
@@ -443,7 +470,7 @@ ASAN_OPTIONS=detect_leaks=0 CC='cc -O2 -fsanitize=address,undefined,float-cast-o
 
 ## TunerStudio用の識別・読出し（Q12）
 
-`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全32件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く30件になる。
+`python3 tests/run_host_tests.py` でCの境界試験とPythonによる定義照合を含む全33件を実行する。CMakeの場合、Python 3が見つからないときは `ts_ini` と `ts_uart_ini` を除く31件になる。
 
 ```sh
 bash tools/check.sh
