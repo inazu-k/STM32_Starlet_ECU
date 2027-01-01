@@ -1,4 +1,5 @@
 #include "sync_boot.h"
+#include <stddef.h>
 
 /* 更新中の正当な1段階差と1ビット破損を区別する。 */
 static uint32_t encode(uint32_t id)
@@ -37,9 +38,19 @@ static bool complete(const SyncBootMedia *media, uint32_t *const words[4],
     return true;
 }
 
-SyncBootResult sync_boot_init(EngineSyncService *s, SyncConfig config,
-                              SyncPlatform platform, SyncChecks checks, uint32_t valid_ticks,
-                              const SyncBootMedia *media)
+/* 全語が揃った後だけ独立カウンタを進め、更新中に生じた不一致も調べる。 */
+static bool confirm(const SyncBootCheckpoint *checkpoint, uint32_t *const words[4],
+                    uint32_t target)
+{
+    uint32_t actual, ids[4];
+    return checkpoint->advance(checkpoint->context, target - 1) &&
+           checkpoint->read(checkpoint->context, &actual) && actual == target &&
+           read_ids(words, ids) && ids[0] == target && ids[3] == target;
+}
+
+static SyncBootResult initialize(EngineSyncService *s, SyncConfig config,
+                                 SyncPlatform platform, SyncChecks checks, uint32_t valid_ticks,
+                                 const SyncBootMedia *media, const SyncBootCheckpoint *checkpoint)
 {
     if (!engine_sync_service_init_sampled(s, config, platform, checks, valid_ticks))
         return SYNC_BOOT_INVALID;
@@ -54,9 +65,33 @@ SyncBootResult sync_boot_init(EngineSyncService *s, SyncConfig config,
     /* 前回予約した番号は公開済みか判断せず消費する。次の番号の確定前には
      * 読出し専用を解除しない。 */
     uint32_t last = ids[0];
-    if (!complete(media, words, ids, last) || !complete(media, words, ids, last + 1))
+    uint32_t mark = last;
+    /* 全語が確定値、または先頭の1～4語だけが次の値なら再開可能。 */
+    if (checkpoint && (!checkpoint->read || !checkpoint->advance ||
+        !checkpoint->read(checkpoint->context, &mark) || mark > ids[3] || last - mark > 1))
+        return SYNC_BOOT_READ_ONLY;
+    if (!complete(media, words, ids, last) ||
+        (checkpoint && mark < last && !confirm(checkpoint, words, last)) ||
+        !complete(media, words, ids, last + 1) ||
+        (checkpoint && !confirm(checkpoint, words, last + 1)))
         return SYNC_BOOT_READ_ONLY;
     s->boot_id = last + 1;
     s->boot_read_only = false;
     return SYNC_BOOT_READY;
+}
+
+SyncBootResult sync_boot_init(EngineSyncService *s, SyncConfig config,
+                              SyncPlatform platform, SyncChecks checks, uint32_t valid_ticks,
+                              const SyncBootMedia *media)
+{
+    return initialize(s, config, platform, checks, valid_ticks, media, NULL);
+}
+
+SyncBootResult sync_boot_init_checked(EngineSyncService *s, SyncConfig config,
+                                      SyncPlatform platform, SyncChecks checks, uint32_t valid_ticks,
+                                      const SyncBootMedia *media, const SyncBootCheckpoint *checkpoint)
+{
+    const SyncBootCheckpoint missing = {0};
+    return initialize(s, config, platform, checks, valid_ticks, media,
+                      checkpoint ? checkpoint : &missing);
 }

@@ -28,4 +28,18 @@ SyncBootResult sync_boot_init(EngineSyncService *service, SyncConfig config,
                               SyncPlatform platform, SyncChecks checks, uint32_t valid_ticks,
                               const SyncBootMedia *media);
 
+/* 主・照合記録と独立したホスト用の単調カウンタ。初期値は0。
+ * advanceは現在値がexpectedの場合だけ不可分に1進める。失敗時は
+ * 更新済みの可能性がある。readの成功時は永続化済みの現在値を返す。 */
+typedef struct {
+    bool (*read)(void *context, uint32_t *id);
+    bool (*advance)(void *context, uint32_t expected);
+    void *context;
+} SyncBootCheckpoint;
+
+/* この方式では独立カウンタが必須。欠落時も二重記録だけで起動しない。 */
+SyncBootResult sync_boot_init_checked(EngineSyncService *service, SyncConfig config,
+                                      SyncPlatform platform, SyncChecks checks, uint32_t valid_ticks,
+                                      const SyncBootMedia *media, const SyncBootCheckpoint *checkpoint);
+
 #endif
