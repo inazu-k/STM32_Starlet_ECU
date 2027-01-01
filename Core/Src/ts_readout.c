@@ -37,12 +37,14 @@ void ts_readout_reset(TsReadout *s)
     s->identified = false;
     s->boot_id = 0;
     s->interlock_generation = 0;
+    s->map_revision = 0;
     ts_readout_invalidate(s);
 }
 
 void ts_readout_invalidate(TsReadout *s)
 {
     if (!s) return;
+    s->serial = 0;
     s->captured = false;
     s->read_until = 0;
 }
@@ -106,6 +108,7 @@ static size_t reply_tables(TsReadout *s, const EcuMapStore *store, const EcuTabl
         memcpy(reply, p->signature, n);
         s->boot_id = store && store->sync ? store->sync->boot_id : 0;
         s->interlock_generation = ecu_maps_interlock_generation(store);
+        s->map_revision = store ? store->revision : 0;
         s->identified = true;
         return n;
     }

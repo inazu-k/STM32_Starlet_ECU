@@ -37,6 +37,8 @@ typedef struct {
     size_t offset[ECU_MAP_COUNT + 1];
     EcuTable2 banks[2][ECU_MAP_COUNT];
     unsigned active, written;
+    uint32_t revision; /* この起動中の確定RAMの変更回数。保存世代とは独立。 */
+    uint32_t read_serial; /* 起動ごとに発行する保存内容照合用の連番 */
     uint32_t stop_id, capture_generation, rotation_epoch;
     bool configured, editing, diagnostic_only;
     /* 外部条件の報告と確定直前の照合は同期サービスの排他で保護する。 */

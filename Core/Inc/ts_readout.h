@@ -23,6 +23,8 @@ typedef struct {
     size_t read_until; /* 現在の複製から先頭より連続して応答したバイト数 */
     uint32_t boot_id; /* 識別時のECU起動番号 */
     uint32_t interlock_generation; /* 識別時の外部監視世代。通信には含めない。 */
+    uint32_t serial;       /* 保存内容照合の受信追跡中だけ非ゼロ。通信には含めない。 */
+    uint32_t map_revision; /* 識別時の確定RAMの変更回数 */
     bool identified, captured;
 } TsReadout;
 

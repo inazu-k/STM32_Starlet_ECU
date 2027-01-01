@@ -387,7 +387,10 @@ bool ecu_maps_commit_marked(EcuMapStore *s, EcuMapPermit permit,
              engine_sync_service_rotation_allows_at_locked(s->sync, s->rotation_epoch, now);
         if (ok) {
             if (marker && *marker != value) *marker = value;
-            if (s->written) s->active = next;
+            if (s->written) {
+                s->active = next;
+                if (s->revision != UINT32_MAX) ++s->revision;
+            }
             s->configured = true;
         }
         p.leave(p.context, key);

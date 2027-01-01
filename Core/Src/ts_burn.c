@@ -107,6 +107,7 @@ TsRestoreReport ts_storage_restore_report(const TsStorage *st, EcuMapStore *s)
     if (ok) {
         s->active = 0;
         s->configured = true;
+        s->revision = 1;
     }
     p.leave(p.context, key);
     report.status = ok ? TS_RESTORE_OK : TS_RESTORE_NOT_QUIET;
@@ -134,18 +135,26 @@ static bool separate_pages(const TsStorage *st, const EcuMapStore *s, const TsRe
     return true;
 }
 
+/* 読出し中に別の設定を経て同じ値に戻った場合も、古い照合を続けない。 */
+static bool current_read(const EcuMapStore *s, const TsReadout *reader)
+{
+    if (!reader || !reader->profile || !reader->identified || !ecu_maps_active(s) ||
+        s->editing || reader->boot_id != s->sync->boot_id || s->revision == UINT32_MAX ||
+        reader->map_revision != s->revision) return false;
+    uint32_t generation = ecu_maps_interlock_generation(s);
+    return (!s->watch.clock.now || generation) && reader->interlock_generation == generation;
+}
+
 TsSaveCheck ts_storage_check_saved(const TsStorage *st, const EcuMapStore *s,
                                    TsReadout *reader, TsEditContext ctx,
                                    const uint8_t *received, const uint8_t *expected, size_t size)
 {
-    /* 編集・保存中は専有されている読出し状態に触れない。 */
-    if (!reader || (s && s->editing)) return TS_SAVE_UNKNOWN;
+    /* 編集・保存中は専有状態に触れない。受信追跡中はfinishを経由する。 */
+    if (!reader || reader->serial || (s && s->editing)) return TS_SAVE_UNKNOWN;
     TsSaveCheck result = TS_SAVE_UNKNOWN;
     const EcuTable2 *maps = ecu_maps_active(s);
-    if (!maps || !storage_ok(st, s) || !ctx.link_ok || !ctx.compatible ||
-        !reader->identified || !reader->profile || ctx.boot_id != s->sync->boot_id ||
+    if (!current_read(s, reader) || !storage_ok(st, s) || !ctx.link_ok || !ctx.compatible ||
         reader->boot_id != ctx.boot_id ||
-        reader->interlock_generation != ecu_maps_interlock_generation(s) ||
         size != reader->page_size || size != s->bank_size * sizeof(float) ||
         !separate_pages(st, s, reader, received, expected, size)) goto done;
 
@@ -156,6 +165,66 @@ TsSaveCheck ts_storage_check_saved(const TsStorage *st, const EcuMapStore *s,
     result = memcmp(received, expected, size) ? TS_SAVE_DIFFERENT : TS_SAVE_MATCH;
 done:
     ts_readout_reset(reader);
+    return result;
+}
+
+bool ts_save_read_begin(TsSaveRead *read, EcuMapStore *s, TsReadout *reader,
+                        const uint8_t *received, size_t size)
+{
+    if (!read) return false;
+    *read = (TsSaveRead){0};
+    if (!received || !current_read(s, reader) || reader->captured || !reader->boot_id ||
+        reader->serial || s->read_serial == UINT32_MAX || size != reader->page_size ||
+        overlaps_bytes(received, size, reader->page, size) ||
+        overlaps_bytes(received, size, s->ram, 2 * s->bank_size * sizeof(float))) return false;
+    /* 通信側を再初期化しても、同じ起動中に古い連番を再発行しない。 */
+    reader->serial = ++s->read_serial;
+    *read = (TsSaveRead){s, reader, {reader->boot_id, reader->serial}, received, 0};
+    return true;
+}
+
+static bool same_read(const TsSaveRead *read)
+{
+    return read && read->reader && read->store && read->tag.serial &&
+           read->tag.serial == read->store->read_serial && read->tag.boot_id == read->reader->boot_id &&
+           read->tag.serial == read->reader->serial;
+}
+
+/* 失効した照合で、後から始まった読出しを取り消さない。 */
+static void discard_read(TsSaveRead *read)
+{
+    if (same_read(read) && !read->store->editing) ts_readout_reset(read->reader);
+    if (read) *read = (TsSaveRead){0};
+}
+
+bool ts_save_read_accept(TsSaveRead *read, TsReadTag tag, size_t offset, size_t length)
+{
+    if (!same_read(read) || tag.boot_id != read->tag.boot_id || tag.serial != read->tag.serial ||
+        !current_read(read->store, read->reader)) goto reject;
+    const TsReadout *reader = read->reader;
+    /* ECUの応答済み範囲と受信側の連続範囲を別々に確認。重複分は数えない。 */
+    if (!reader->captured || !length || length > reader->profile->blocking_factor ||
+        offset > read->received_until || offset > reader->read_until ||
+        length > reader->read_until - offset ||
+        memcmp(read->received + offset, reader->page + offset, length)) goto reject;
+    if (offset + length > read->received_until) read->received_until = offset + length;
+    return true;
+reject:
+    discard_read(read);
+    return false;
+}
+
+TsSaveCheck ts_save_read_finish(TsSaveRead *read, const TsStorage *st, TsEditContext ctx,
+                                const uint8_t *expected, size_t size)
+{
+    if (!same_read(read) || read->received_until != read->reader->page_size) {
+        discard_read(read);
+        return TS_SAVE_UNKNOWN;
+    }
+    read->reader->serial = 0;
+    TsSaveCheck result = ts_storage_check_saved(st, read->store, read->reader, ctx,
+                                               read->received, expected, size);
+    *read = (TsSaveRead){0};
     return result;
 }
 

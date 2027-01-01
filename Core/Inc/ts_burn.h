@@ -51,6 +51,27 @@ TsSaveCheck ts_storage_check_saved(const TsStorage *storage, const EcuMapStore *
                                    TsReadout *reader, TsEditContext ctx,
                                    const uint8_t *received, const uint8_t *expected, size_t size);
 
+/* 起動番号付きのホスト試験用。要求時の識別情報を応答の到着まで保持する。
+ * 上位層で管理する情報であり、通信のバイト列には追加しない。 */
+typedef struct { uint32_t boot_id, serial; } TsReadTag;
+
+typedef struct {
+    const EcuMapStore *store;
+    TsReadout *reader;
+    TsReadTag tag;
+    const uint8_t *received;
+    size_t received_until;
+} TsSaveRead;
+
+/* 再識別直後に開始。receivedは呼出し側の独立した全ページ受信領域。
+ * 同じstoreでは直近の照合だけが有効。各応答を配置後に要求時のtagと
+ * 範囲を渡す。失敗時は再識別からやり直す。起動中はstoreを再初期化しない。 */
+bool ts_save_read_begin(TsSaveRead *read, EcuMapStore *store, TsReadout *reader,
+                        const uint8_t *received, size_t size);
+bool ts_save_read_accept(TsSaveRead *read, TsReadTag tag, size_t offset, size_t length);
+TsSaveCheck ts_save_read_finish(TsSaveRead *read, const TsStorage *storage, TsEditContext ctx,
+                                const uint8_t *expected, size_t size);
+
 typedef enum {
     TS_BURN_IDLE, TS_BURN_ERASE, TS_BURN_HEADER, TS_BURN_DATA,
     TS_BURN_CRC, TS_BURN_VERIFY, TS_BURN_FINISH
