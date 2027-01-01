@@ -39,6 +39,18 @@ typedef struct {
 /* ts_storage_restoreの詳細版。初期化時にどちらか一方だけを呼ぶ。 */
 TsRestoreReport ts_storage_restore_report(const TsStorage *storage, EcuMapStore *store);
 
+/* 再接続時点の保存内容と、応答消失前の要求内容の照合結果。 */
+typedef enum {
+    TS_SAVE_UNKNOWN, TS_SAVE_DIFFERENT, TS_SAVE_MATCH
+} TsSaveCheck;
+
+/* ホスト専用。再識別後に受け取った全ページと、保存要求時の期待ページを
+ * 同じ通信定義の独立したバッファで渡す。編集中は照合せず、その他は
+ * 識別・読出し状態を消費する。結果は書込みや自動再送を許可しない。 */
+TsSaveCheck ts_storage_check_saved(const TsStorage *storage, const EcuMapStore *store,
+                                   TsReadout *reader, TsEditContext ctx,
+                                   const uint8_t *received, const uint8_t *expected, size_t size);
+
 typedef enum {
     TS_BURN_IDLE, TS_BURN_ERASE, TS_BURN_HEADER, TS_BURN_DATA,
     TS_BURN_CRC, TS_BURN_VERIFY, TS_BURN_FINISH

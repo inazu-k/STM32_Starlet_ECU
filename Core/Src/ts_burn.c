@@ -31,10 +31,10 @@ static uint32_t checksum(const TsRecord *r, const float *values)
     return ~crc;
 }
 
-static bool overlaps(const float *a, size_t na, const float *b, size_t nb)
+static bool overlaps_bytes(const void *a, size_t na, const void *b, size_t nb)
 {
     uintptr_t x = (uintptr_t)a, y = (uintptr_t)b;
-    return x <= y ? y - x < na * sizeof *a : x - y < nb * sizeof *b;
+    return x <= y ? y - x < na : x - y < nb;
 }
 
 static bool storage_ok(const TsStorage *st, const EcuMapStore *s)
@@ -42,12 +42,12 @@ static bool storage_ok(const TsStorage *st, const EcuMapStore *s)
     if (!st || !st->version || !s || !s->sync || !s->sync->initialized || !s->ram ||
         !s->bank_size || s->bank_size > UINT32_MAX ||
         s->bank_size > SIZE_MAX / sizeof(float) / 2) return false;
-    size_t n = s->bank_size;
+    size_t bytes = s->bank_size * sizeof(float);
     for (unsigned i = 0; i < 2; ++i) {
-        if (!st->values[i] || st->capacity[i] < n ||
-            overlaps(st->values[i], n, s->ram, 2 * n)) return false;
+        if (!st->values[i] || st->capacity[i] < s->bank_size ||
+            overlaps_bytes(st->values[i], bytes, s->ram, 2 * bytes)) return false;
     }
-    return !overlaps(st->values[0], n, st->values[1], n);
+    return !overlaps_bytes(st->values[0], bytes, st->values[1], bytes);
 }
 
 /* 記録側の長さ・寸法を走査範囲やポインタ計算に使う前に信頼済み寸法と照合。 */
@@ -119,6 +119,46 @@ uint32_t ts_storage_restore(const TsStorage *st, EcuMapStore *s)
     return ts_storage_restore_report(st, s).generation;
 }
 
+/* 読出し用の複製、受信ページ、保存要求時の控えを互いに独立させる。 */
+static bool separate_pages(const TsStorage *st, const EcuMapStore *s, const TsReadout *reader,
+                           const uint8_t *received, const uint8_t *expected, size_t size)
+{
+    const uint8_t *pages[] = {reader->page, received, expected};
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!pages[i] || overlaps_bytes(pages[i], size, s->ram, 2 * size) ||
+            overlaps_bytes(pages[i], size, st->values[0], size) ||
+            overlaps_bytes(pages[i], size, st->values[1], size)) return false;
+        for (unsigned j = 0; j < i; ++j)
+            if (overlaps_bytes(pages[i], size, pages[j], size)) return false;
+    }
+    return true;
+}
+
+TsSaveCheck ts_storage_check_saved(const TsStorage *st, const EcuMapStore *s,
+                                   TsReadout *reader, TsEditContext ctx,
+                                   const uint8_t *received, const uint8_t *expected, size_t size)
+{
+    /* 編集・保存中は専有されている読出し状態に触れない。 */
+    if (!reader || (s && s->editing)) return TS_SAVE_UNKNOWN;
+    TsSaveCheck result = TS_SAVE_UNKNOWN;
+    const EcuTable2 *maps = ecu_maps_active(s);
+    if (!maps || !storage_ok(st, s) || !ctx.link_ok || !ctx.compatible ||
+        !reader->identified || !reader->profile || ctx.boot_id != s->sync->boot_id ||
+        reader->boot_id != ctx.boot_id ||
+        reader->interlock_generation != ecu_maps_interlock_generation(s) ||
+        size != reader->page_size || size != s->bank_size * sizeof(float) ||
+        !separate_pages(st, s, reader, received, expected, size)) goto done;
+
+    /* RAMだけ確定した変更や、古い読出し結果で保存成功と判定しない。 */
+    int slot = latest(st, s, NULL);
+    if (slot < 0 || memcmp(st->values[slot], s->ram + s->active * s->bank_size, size) ||
+        !ts_readout_verify(reader, maps, received, size)) goto done;
+    result = memcmp(received, expected, size) ? TS_SAVE_DIFFERENT : TS_SAVE_MATCH;
+done:
+    ts_readout_reset(reader);
+    return result;
+}
+
 static const float *working_data(const EcuMapStore *s)
 {
     return s->ram + (1U - s->active) * s->bank_size;
@@ -174,6 +214,11 @@ static bool matches(const TsBurn *b)
 {
     const EcuMapStore *s = b->edit.store;
     const TsRecord *r = &b->storage->record[b->target];
+    /* 保存開始後に反対側が同世代以上の有効な記録に変わった場合、
+     * 確定しても再起動で対象を一意に選べないため、再送でも成功を返さない。 */
+    unsigned other = 1U - b->target;
+    if (b->storage->record[other].generation >= r->generation &&
+        valid(b->storage, s, other, COMPLETE)) return false;
     return r->generation == b->intended.generation && r->version == b->intended.version &&
            r->crc32 == b->intended.crc32 &&
            valid(b->storage, s, b->target, b->reuse ? COMPLETE : 0) &&
